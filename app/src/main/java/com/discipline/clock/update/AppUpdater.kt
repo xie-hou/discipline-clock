@@ -5,13 +5,16 @@ import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
-import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.zip.ZipFile
 
 data class ReleaseInfo(
     val tagName: String,
@@ -29,6 +32,14 @@ object AppUpdater {
     private const val LATEST_RELEASE_API =
         "https://api.github.com/repos/xie-hou/discipline-clock/releases/latest"
 
+    private const val MIN_APK_BYTES = 1024L * 1024
+    private val releaseSources = listOf(
+        "https://cdn.jsdelivr.net/gh/xie-hou/discipline-clock@main/latest.json",
+        "https://fastly.jsdelivr.net/gh/xie-hou/discipline-clock@main/latest.json",
+        "https://ghfast.top/https://raw.githubusercontent.com/xie-hou/discipline-clock/main/latest.json",
+        LATEST_RELEASE_API
+    )
+
     fun getCurrentVersionName(context: Context): String {
         return try {
             val info = context.packageManager.getPackageInfo(context.packageName, 0)
@@ -39,59 +50,43 @@ object AppUpdater {
     }
 
     suspend fun checkLatestRelease(context: Context): Result<ReleaseInfo> = withContext(Dispatchers.IO) {
-        try {
-            val conn = (URL(LATEST_RELEASE_API).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 10_000
-                readTimeout = 10_000
-                setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "DisciplineClock-Android")
+        val current = getCurrentVersionName(context)
+        trySources(releaseSources) { source ->
+            val isGitHubApi = source == LATEST_RELEASE_API
+            val conn = openConnection(source).apply {
+                setRequestProperty("Accept", if (isGitHubApi) "application/vnd.github+json" else "application/json")
             }
-            val code = conn.responseCode
-            if (code == 404) {
-                return@withContext Result.success(
-                    ReleaseInfo(
-                        tagName = getCurrentVersionName(context),
-                        title = "当前已是最新版本",
-                        notes = "尚未发布线上更新包。",
-                        apkDownloadUrl = "",
-                        hasUpdate = false
-                    )
-                )
-            }
-            if (code !in 200..299) {
-                return@withContext Result.failure(IllegalStateException("检查更新失败 (HTTP $code)"))
-            }
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            val json = JSONObject(body)
-            val tag = json.optString("tag_name", "").trim()
-            val name = json.optString("name", tag).ifBlank { tag }
-            val notes = json.optString("body", "优化界面与体验")
-            val assets = json.optJSONArray("assets")
-            var apkUrl = ""
-            if (assets != null) {
-                for (i in 0 until assets.length()) {
-                    val asset = assets.getJSONObject(i)
-                    val assetName = asset.optString("name", "")
-                    if (assetName.endsWith(".apk", ignoreCase = true)) {
-                        apkUrl = asset.optString("browser_download_url", "")
-                        break
+            try {
+                val code = conn.responseCode
+                if (isGitHubApi && code == HttpURLConnection.HTTP_NOT_FOUND) {
+                    ReleaseInfo(current, "当前已是最新版本", "尚未发布线上更新包。", "", false)
+                } else {
+                    check(code == HttpURLConnection.HTTP_OK) { "检查更新失败 (HTTP $code)" }
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    val json = JSONObject(body)
+                    val tag = json.getString(if (isGitHubApi) "tag_name" else "tagName").trim()
+                    check(tag.matches(Regex("[vV]?\\d+(\\.\\d+)*(?:[-+][0-9A-Za-z.+-]+)?"))) { "无效的版本号" }
+                    val title = json.optString(if (isGitHubApi) "name" else "title", tag).ifBlank { tag }
+                    val notes = json.optString(if (isGitHubApi) "body" else "notes", "优化界面与体验")
+                    val apkUrl = if (isGitHubApi) {
+                        val assets = json.optJSONArray("assets")
+                        (0 until (assets?.length() ?: 0)).firstNotNullOfOrNull { index ->
+                            val asset = assets?.optJSONObject(index)
+                            asset?.optString("browser_download_url")?.takeIf {
+                                asset.optString("name").endsWith(".apk", ignoreCase = true) &&
+                                    it.startsWith("https://")
+                            }
+                        }.orEmpty()
+                    } else {
+                        json.getString("apkDownloadUrl").also {
+                            check(it.startsWith("https://") && !URL(it).host.isNullOrBlank()) { "无效的 APK 地址" }
+                        }
                     }
+                    ReleaseInfo(tag, title, notes, apkUrl, apkUrl.isNotBlank() && isNewerVersion(tag, current))
                 }
+            } finally {
+                conn.disconnect()
             }
-            val current = getCurrentVersionName(context)
-            val newer = apkUrl.isNotBlank() && isNewerVersion(tag, current)
-            Result.success(
-                ReleaseInfo(
-                    tagName = tag.ifBlank { current },
-                    title = name,
-                    notes = notes,
-                    apkDownloadUrl = apkUrl,
-                    hasUpdate = newer
-                )
-            )
-        } catch (e: Exception) {
-            Result.failure(e)
         }
     }
 
@@ -114,29 +109,25 @@ object AppUpdater {
                 return@withContext Result.failure(IllegalStateException("请先允许「安装未知应用」权限，再点击更新"))
             }
 
+            val sources = if (apkUrl.startsWith("https://github.com/")) {
+                listOf("https://ghfast.top/$apkUrl", "https://gh-proxy.com/$apkUrl", "https://mirror.ghproxy.com/$apkUrl", apkUrl)
+            } else {
+                listOf(apkUrl)
+            }
             val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-            val outFile = File(updatesDir, "discipline-clock-latest.apk")
-
-            val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = true
-                connectTimeout = 15_000
-                readTimeout = 30_000
-                setRequestProperty("User-Agent", "DisciplineClock-Android")
-            }
-            val total = conn.contentLengthLong.coerceAtLeast(1L)
-            conn.inputStream.use { input ->
-                FileOutputStream(outFile).use { output ->
-                    val buf = ByteArray(8192)
-                    var downloaded = 0L
-                    while (true) {
-                        val read = input.read(buf)
-                        if (read <= 0) break
-                        output.write(buf, 0, read)
-                        downloaded += read
-                        onProgress((downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f))
-                    }
+            val outFile = trySources(sources) { source ->
+                onProgress(0f)
+                val candidate = File.createTempFile("discipline-clock-", ".apk", updatesDir)
+                var valid = false
+                try {
+                    downloadApk(source, candidate, onProgress)
+                    valid = true
+                    candidate
+                } finally {
+                    if (!valid) candidate.delete()
                 }
-            }
+            }.getOrThrow()
+            onProgress(1f)
 
             withContext(Dispatchers.Main) {
                 val uri = FileProvider.getUriForFile(
@@ -152,8 +143,65 @@ object AppUpdater {
                 context.startActivity(installIntent)
             }
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    private fun openConnection(source: String): HttpURLConnection =
+        (URL(source).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            instanceFollowRedirects = true
+            connectTimeout = 6_000
+            readTimeout = 6_000
+            setRequestProperty("User-Agent", "DisciplineClock-Android")
+        }
+
+    private suspend fun <T> trySources(sources: List<String>, attempt: suspend (String) -> T): Result<T> {
+        var lastError: Exception? = null
+        for (source in sources) {
+            currentCoroutineContext().ensureActive()
+            try {
+                return Result.success(attempt(source))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+        return Result.failure(checkNotNull(lastError))
+    }
+
+    private suspend fun downloadApk(source: String, outFile: File, onProgress: (Float) -> Unit) {
+        val conn = openConnection(source)
+        try {
+            val code = conn.responseCode
+            check(code == HttpURLConnection.HTTP_OK) { "下载更新失败 (HTTP $code)" }
+            val total = conn.contentLengthLong
+            check(total < 0 || total > MIN_APK_BYTES) { "APK 文件过小" }
+            conn.inputStream.use { input ->
+                outFile.outputStream().use { output ->
+                    val buffer = ByteArray(8192)
+                    var downloaded = 0L
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                        output.write(buffer, 0, read)
+                        downloaded += read
+                        if (total > 0) onProgress((downloaded.toFloat() / total).coerceIn(0f, 0.99f))
+                    }
+                }
+            }
+            val size = outFile.length()
+            check(size > MIN_APK_BYTES && (total < 0 || size == total)) { "APK 文件大小无效" }
+            ZipFile(outFile).use { apk ->
+                check(apk.getEntry("AndroidManifest.xml") != null) { "下载内容不是 APK" }
+            }
+        } finally {
+            conn.disconnect()
         }
     }
 

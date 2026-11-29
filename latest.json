@@ -1,0 +1,6 @@
+{
+  "tagName": "v0.5.0",
+  "title": "v0.5.0 1:1苹果极简风、全屏爆发锁屏与立即锁死",
+  "notes": "- 视觉 1:1 对齐预览图：品牌标题栏、横排表盘切换条、彩色图标首页速锁、2×2 速锁网格\n- 全新午夜极光全屏爆发锁屏页（波纹/粒子/情绪飘字冲出按钮框）\n- 修复国产系统锁不住问题，新增「立即锁死（0秒）」模式\n- 新增国内免翻墙镜像自动加速检查更新与下载",
+  "apkDownloadUrl": "https://github.com/xie-hou/discipline-clock/releases/download/v0.5.0/discipline-clock-v0.5.0.apk"
+}
