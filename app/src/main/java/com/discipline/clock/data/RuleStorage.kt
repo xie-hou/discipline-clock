@@ -33,6 +33,7 @@ object RuleStorage {
     private const val KEY_AUTO_UNLOCK_TARGET_MS = "auto_unlock_target_ms"
     private const val KEY_CHEAT_WEEKLY_DAYS = "cheat_weekly_days"
     private const val KEY_CHEAT_ONEOFF_DATE = "cheat_oneoff_date"
+    private const val KEY_CLOCK_FACE_INDEX = "clock_face_index"
 
     @Volatile
     private var initialized = false
@@ -55,6 +56,9 @@ object RuleStorage {
 
     private val _cheatDayConfig = MutableStateFlow(CheatDayConfig())
     val cheatDayConfig: StateFlow<CheatDayConfig> = _cheatDayConfig.asStateFlow()
+
+    private val _clockFaceIndex = MutableStateFlow(0)
+    val clockFaceIndex: StateFlow<Int> = _clockFaceIndex.asStateFlow()
 
     private val cooldownEndMap = mutableMapOf<String, Long>()
     private val pendingBonusMap = mutableMapOf<String, Int>()
@@ -96,6 +100,7 @@ object RuleStorage {
             weeklyDays = savedWeekly,
             oneOffDateKey = savedOneOff
         )
+        _clockFaceIndex.value = prefs.getInt(KEY_CLOCK_FACE_INDEX, 0).coerceIn(0, 3)
 
         // Load rules
         val rulesJson = prefs.getString(KEY_RULES, null)
@@ -276,6 +281,13 @@ object RuleStorage {
         saveCooldownsLocked()
         saveBonusesLocked()
         return true
+    }
+
+    fun setClockFaceIndex(context: Context, index: Int) {
+        ensureInit(context)
+        val safe = index.coerceIn(0, 3)
+        _clockFaceIndex.value = safe
+        prefs.edit().putInt(KEY_CLOCK_FACE_INDEX, safe).apply()
     }
 
     /**

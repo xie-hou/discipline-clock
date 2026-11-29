@@ -7,7 +7,6 @@ import android.graphics.RenderNode
 import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.RequiresApi
-import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -289,6 +288,15 @@ fun MainScreen(
         if (enabling && (cheatDay || !masterEnabled)) notify(inactiveRuleNotice(cheatDay))
     }
     val usagePermission = { onOpenPermission(PermissionHelper.Permission.USAGE) }
+    val toggleCategory: (AppCategory) -> Unit = toggle@{ category ->
+        val installed = byCategory[category].orEmpty()
+        if (installed.isEmpty()) return@toggle
+        val current = RuleStorage.rules.value.associateBy { it.packageName }
+        val allEnabled = installed.all { current[it.packageName]?.enabled == true }
+        syncCategory(context, category, installed, if (allEnabled) emptyList() else installed, null)
+        val notice = if (allEnabled) "已取消该分类管控" else "已开启 ${installed.size} 个应用的管控规则"
+        notify(if (!allEnabled && (!masterEnabled || cheatDay)) "$notice；${inactiveRuleNotice(cheatDay)}" else notice)
+    }
 
     DisciplineClockTheme(cheatDay) {
         val atmosphere = LocalClockAtmosphere.current
@@ -317,7 +325,12 @@ fun MainScreen(
                             item("hero") {
                                 DialHero(now, resumed && tab == ClockTab.DIAL, masterEnabled, serviceRunning, cheatDay,
                                     missingPermissions, activeSession, dailyStats, apps.sumOf { todayUsage[it.packageName] ?: 0L },
-                                    usageAuthorized && usage != null, { tab = ClockTab.SETTINGS })
+                                    usageAuthorized && usage != null,
+                                    apps.count { it.packageName in enabledPackages }.toFloat() / apps.size.coerceAtLeast(1),
+                                    { tab = ClockTab.SETTINGS })
+                            }
+                            item("home quick lock") {
+                                HomeQuickLocks(byCategory, enabledPackages, scan?.isSuccess == true, toggleCategory)
                             }
                             item("shortcuts") {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -346,13 +359,7 @@ fun MainScreen(
                             item("quick header") { PageHeading("速锁", "给最容易刷过头的应用设个上限。") }
                             if (!masterEnabled || cheatDay) item("inactive notice") { SecondaryText(inactiveRuleNotice(cheatDay)) }
                             item("categories") {
-                                QuickCategoryStrip(byCategory, enabledPackages, scan?.isSuccess == true, { categorySheet = it }) { category ->
-                                    val installed = byCategory[category].orEmpty()
-                                    val allEnabled = installed.all { it.packageName in enabledPackages }
-                                    syncCategory(context, category, installed, if (allEnabled) emptyList() else installed, null)
-                                    notify(if (allEnabled) "已取消该分类管控" else "已开启 ${installed.size} 个应用的管控规则" +
-                                        if (!masterEnabled || cheatDay) "；${inactiveRuleNotice(cheatDay)}" else "")
-                                }
+                                QuickCategoryStrip(byCategory, enabledPackages, scan?.isSuccess == true, { categorySheet = it }, toggleCategory)
                             }
                             item("filters") {
                                 SectionHeading("应用时长排行榜", "点应用编辑规则，点锁定开启单次时长限制")
@@ -418,7 +425,7 @@ fun MainScreen(
             }
         }
         if (preview) LockPreview { preview = false }
-        if (pickingTime) ScheduleDialog(schedule, { pickingTime = false }) { hour, minute ->
+        if (pickingTime) ScheduleTimeSheet(schedule, now.toLocalTime(), { pickingTime = false }) { hour, minute ->
             RuleStorage.setAutoUnlockSchedule(context, true, hour, minute)
             MonitorForegroundService.start(context)
             pickingTime = false
@@ -460,73 +467,36 @@ private val DialDate = DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.CHINA
 private fun DialHero(
     now: LocalDateTime, animate: Boolean, masterEnabled: Boolean, serviceRunning: Boolean, cheatDay: Boolean,
     missing: List<Permission>, session: ActiveSessionState, stats: DailyStats, usageMillis: Long,
-    usageAvailable: Boolean, onSettings: () -> Unit
+    usageAvailable: Boolean, managedRatio: Float, onSettings: () -> Unit
 ) {
-    val accent = LocalClockAtmosphere.current.accent
-    val running = masterEnabled && !cheatDay && serviceRunning && Permission.ACCESSIBILITY !in missing
-    val status = when {
-        cheatDay -> "今日放纵日 · 午夜恢复日常模式"
-        !masterEnabled -> "全局管控已关闭"
-        Permission.ACCESSIBILITY in missing -> "开启无障碍，启动后台守护"
-        !serviceRunning -> "后台守护未运行"
-        else -> "后台守护运行中 · 可切后台"
-    }
-    val phase = if (running) session.phase else SessionPhase.IDLE
-    val consumption = if (phase != SessionPhase.IDLE && session.limitSeconds > 0) {
-        session.elapsedSeconds.toFloat() / session.limitSeconds
-    } else if (usageAvailable) usageMillis / (4 * 60 * 60 * 1000f) else 0f
-    val message = when {
-        cheatDay -> "合法摸鱼日 🌴 今天归你自由支配。"
-        !masterEnabled -> "守护暂停了。想收收心，再把我叫醒。"
-        stats.dateKey == now.toLocalDate().toString() && stats.totalBegSuccessCount > 0 ->
-            "今天已经求饶 ${stats.totalBegSuccessCount} 次了，手指还好吗？"
-        now.hour < 6 -> "夜深了，手机也该下班了。"
-        now.hour < 12 -> "理智在线，先锁两个视频 App？"
-        now.hour < 18 -> "再刷五分钟？这句话我记着呢。"
-        else -> "今天剩下的时间，留一点给自己。"
-    }
-    val interaction = remember { MutableInteractionSource() }
-    var showDetail by rememberSaveable { mutableStateOf(false) }
     DashboardCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                SecondaryText(now.format(DialDate))
-                Text("自律表盘", style = MaterialTheme.typography.headlineLarge)
-            }
-            GuardDot(running && animate, if (running) ReadyGreen else accent)
+            Text("自律表盘", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
+            GuardDot(animate && masterEnabled && serviceRunning && !cheatDay, LocalClockAtmosphere.current.accent)
         }
-        Text(status, Modifier.clip(CircleShape).clickable(onClick = onSettings).padding(vertical = 4.dp),
-            color = accent, style = MaterialTheme.typography.labelLarge)
-        Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.widthIn(max = 312.dp).fillMaxWidth().aspectRatio(1f)
-                .springPress(interaction).clip(CircleShape)
-                .clickable(interaction, LocalIndication.current, onClickLabel = "切换表盘详情") { showDetail = !showDetail },
-                contentAlignment = Alignment.Center) {
-                PrecisionDial(animate, now, consumption.coerceIn(0f, 1f))
-                Column(Modifier.fillMaxWidth(0.60f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(when {
-                        cheatDay -> "自由模式"
-                        phase == SessionPhase.LOCKED -> "冷却中"
-                        phase != SessionPhase.IDLE -> "本次剩余"
-                        else -> "本地时间"
-                    }, color = accent, style = MaterialTheme.typography.labelMedium)
-                    val seconds = if (phase == SessionPhase.LOCKED) session.cooldownRemainingSeconds else session.remainingSeconds
-                    Text(if (phase == SessionPhase.IDLE) now.format(DialTime) else "${twoDigits(seconds / 60)}:${twoDigits(seconds % 60)}",
-                        fontSize = 34.sp, fontFamily = FontFamily.Monospace, lineHeight = 40.sp, maxLines = 1)
-                    Text(if (showDetail && usageAvailable) "今日 ${UsageStatsHelper.formatDurationShort(usageMillis)}"
-                        else if (phase != SessionPhase.IDLE) session.appName else if (showDetail) "尚无时长数据" else "轻触查看详情",
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+        Text(if (cheatDay) "今日放纵日 · 午夜恢复" else if (!masterEnabled) "全局管控已关闭" else if (!serviceRunning || Permission.ACCESSIBILITY in missing) "点击检查后台守护" else "后台守护运行中",
+            Modifier.clickable(onClick = onSettings), style = MaterialTheme.typography.labelMedium)
+        ClockFaces(now, animate, cheatDay, if (usageAvailable) (1f - usageMillis / 14400000f).coerceIn(0f, 1f) else null, managedRatio)
+        if (masterEnabled && !cheatDay && session.phase != SessionPhase.IDLE) {
+            val seconds = if (session.phase == SessionPhase.LOCKED) session.cooldownRemainingSeconds else session.remainingSeconds
+            Text("${session.appName} · ${if (session.phase == SessionPhase.LOCKED) "冷却" else "本次剩余"} ${twoDigits(seconds / 60)}:${twoDigits(seconds % 60)}",
+                Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@Composable
+private fun HomeQuickLocks(apps: Map<AppCategory, List<InstalledAppInfo>>, enabled: Set<String>, ready: Boolean, onToggle: (AppCategory) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("首页一键速锁", style = MaterialTheme.typography.labelLarge)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            listOf(AppCategory.VIDEO, AppCategory.GAME, AppCategory.NOVEL, AppCategory.SOCIAL).forEachIndexed { index, category ->
+                val installed = apps[category].orEmpty()
+                val locked = installed.isNotEmpty() && installed.all { it.packageName in enabled }
+                ActionCapsule((if (locked) "解" else "锁") + listOf("视频", "游戏", "小说", "社交")[index],
+                    { onToggle(category) }, Modifier.weight(1f), selected = locked, enabled = ready && installed.isNotEmpty())
             }
         }
-        Text(message, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
-        Text(when {
-            phase != SessionPhase.IDLE -> "外圈显示本次使用进度"
-            usageAvailable -> "外圈显示今日应用用量，以 4 小时为满圈"
-            else -> "开启使用时长权限后，外圈显示今日用量"
-        }, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -823,6 +793,7 @@ private fun QuickCategoryStrip(
                         Text(titles[index], style = MaterialTheme.typography.titleMedium)
                         SecondaryText(if (ready) "$count/${installed.size} 已锁" else "待扫描")
                     }
+                    ActionCapsule("管理 ›", { onOpen(category) }, Modifier.fillMaxWidth(), enabled = ready)
                     ActionCapsule(if (allEnabled) "全解锁" else "全锁", { onToggle(category) }, Modifier.fillMaxWidth(),
                         selected = allEnabled, enabled = ready && installed.isNotEmpty())
                 }
@@ -979,59 +950,7 @@ private fun scheduleDayLabel(epochMs: Long, today: LocalDate): String {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ScheduleDialog(schedule: AutoUnlockSchedule, onDismiss: () -> Unit, onSave: (Int, Int) -> Unit) {
-    var hourInput by rememberSaveable { mutableStateOf(twoDigits(schedule.hour)) }
-    var minuteInput by rememberSaveable { mutableStateOf(twoDigits(schedule.minute)) }
-    val hour = hourInput.toIntOrNull()?.takeIf { it in 0..23 }
-    val minute = minuteInput.toIntOrNull()?.takeIf { it in 0..59 }
-    val now = LocalTime.now()
-    val morningPreset = if (now < LocalTime.of(8, 0)) "今天 08:00" else "次日 08:00"
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("选择解锁时间") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(22 to "22:00", 23 to "23:00", 8 to morningPreset).forEach { (preset, label) ->
-                        FilterChip(selected = hour == preset && minute == 0,
-                            onClick = { hourInput = twoDigits(preset); minuteInput = "00" }, label = { Text(label) })
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TimeField("小时", hourInput, hour == null, Modifier.weight(1f)) { hourInput = it }
-                    Text(":", style = MaterialTheme.typography.titleLarge)
-                    TimeField("分钟", minuteInput, minute == null, Modifier.weight(1f)) { minuteInput = it }
-                }
-                if (hour != null && minute != null) {
-                    val day = if (LocalTime.of(hour, minute) > now) "今天" else "次日"
-                    SecondaryText("将在 $day ${twoDigits(hour)}:${twoDigits(minute)} 自动完全解锁。")
-                } else {
-                    SecondaryText("请输入有效时间：小时 00–23，分钟 00–59。")
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = hour != null && minute != null, onClick = {
-                if (hour != null && minute != null) onSave(hour, minute)
-            }) { Text("保存并开启") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
-    )
-}
-
 private fun twoDigits(value: Int): String = value.toString().padStart(2, '0')
-
-@Composable
-private fun TimeField(label: String, value: String, invalid: Boolean, modifier: Modifier, onChange: (String) -> Unit) {
-    OutlinedTextField(
-        value = value, onValueChange = { if (it.length <= 2 && it.all(Char::isDigit)) onChange(it) },
-        modifier = modifier, label = { Text(label) }, isError = invalid && value.isNotEmpty(), singleLine = true,
-        textStyle = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), shape = RoundedCornerShape(14.dp)
-    )
-}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
