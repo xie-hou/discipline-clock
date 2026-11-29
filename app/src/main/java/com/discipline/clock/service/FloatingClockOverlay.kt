@@ -1,12 +1,13 @@
 package com.discipline.clock.service
 
+import android.animation.ValueAnimator
 import android.content.Context
-import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -16,9 +17,13 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.core.graphics.ColorUtils
+import androidx.core.view.doOnLayout
 import com.discipline.clock.data.ActiveSessionState
 import com.discipline.clock.data.SessionPhase
 import java.util.Locale
@@ -49,9 +54,10 @@ object FloatingClockOverlay {
             val manager = appContext.getSystemService(WindowManager::class.java) ?: return@onMain
             val view = ClockView(appContext)
             val params = WindowManager.LayoutParams(
-                appContext.dp(172), WindowManager.LayoutParams.WRAP_CONTENT,
+                appContext.dp(182), WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.LEFT
@@ -61,14 +67,17 @@ object FloatingClockOverlay {
             val overlay = OverlayWindow(manager, view, params)
             view.render(state)
             installDragListener(overlay)
-            if (tryWindowOperation { manager.addView(view, params) }) window = overlay
+            if (tryWindowOperation { manager.addView(view, params) }) {
+                window = overlay
+                view.doOnLayout { constrainPosition(overlay) }
+            }
         }
     }
 
     fun hide() = onMain { removeWindow() }
 
     private fun installDragListener(overlay: OverlayWindow) {
-        val (manager, view, params) = overlay
+        val (_, view, params) = overlay
         val slop = ViewConfiguration.get(view.context).scaledTouchSlop
         var startX = 0f
         var startY = 0f
@@ -79,6 +88,7 @@ object FloatingClockOverlay {
         view.setOnTouchListener { target, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    overlay.snapAnimator?.cancel()
                     startX = event.rawX
                     startY = event.rawY
                     originX = params.x
@@ -91,26 +101,77 @@ object FloatingClockOverlay {
                     dragging = dragging || abs(offsetX) > slop || abs(offsetY) > slop
                     if (dragging) {
                         target.getWindowVisibleDisplayFrame(frame)
-                        params.x = (originX + offsetX.roundToInt())
-                            .coerceIn(0, (frame.width() - target.width).coerceAtLeast(0))
-                        params.y = (originY + offsetY.roundToInt())
-                            .coerceIn(0, (frame.height() - target.height).coerceAtLeast(0))
-                        if (tryWindowOperation { manager.updateViewLayout(target, params) }) {
-                            position = params.x to params.y
-                        } else {
-                            removeWindow()
-                        }
+                        moveWindow(
+                            overlay,
+                            (originX + offsetX.roundToInt()).coerceIn(0, maxX(view, frame)),
+                            (originY + offsetY.roundToInt()).coerceIn(0, maxY(view, frame))
+                        )
                     }
                 }
-                MotionEvent.ACTION_UP -> if (!dragging) target.performClick()
+                MotionEvent.ACTION_UP -> {
+                    if (dragging) snapToEdge(overlay) else target.performClick()
+                }
+                MotionEvent.ACTION_CANCEL -> if (dragging) snapToEdge(overlay)
             }
             true
+        }
+    }
+
+    private fun constrainPosition(overlay: OverlayWindow) {
+        val frame = Rect().also { overlay.view.getWindowVisibleDisplayFrame(it) }
+        moveWindow(
+            overlay,
+            overlay.params.x.coerceIn(0, maxX(overlay.view, frame)),
+            overlay.params.y.coerceIn(0, maxY(overlay.view, frame))
+        )
+    }
+
+    private fun snapToEdge(overlay: OverlayWindow) {
+        val view = overlay.view
+        val frame = Rect().also { view.getWindowVisibleDisplayFrame(it) }
+        val maxX = maxX(view, frame)
+        val inset = view.context.dp(9).coerceAtMost(maxX / 2)
+        val origin = overlay.params.x.coerceIn(0, maxX)
+        val target = if (origin <= maxX / 2) inset else maxX - inset
+        val y = overlay.params.y.coerceIn(0, maxY(view, frame))
+        if (origin == target || !ValueAnimator.areAnimatorsEnabled()) {
+            moveWindow(overlay, target, y)
+            return
+        }
+        overlay.snapAnimator?.cancel()
+        overlay.snapAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 420L
+            interpolator = OvershootInterpolator(1.35f)
+            addUpdateListener {
+                val fraction = it.animatedValue as Float
+                val distance = target - origin
+                val offset = (distance * fraction).roundToInt()
+                    .coerceIn(minOf(0, distance - inset), maxOf(0, distance + inset))
+                moveWindow(overlay, origin + offset, y)
+            }
+            start()
+        }
+    }
+
+    private fun maxX(view: View, frame: Rect) = (frame.width() - view.width).coerceAtLeast(0)
+
+    private fun maxY(view: View, frame: Rect) = (frame.height() - view.height).coerceAtLeast(0)
+
+    private fun moveWindow(overlay: OverlayWindow, x: Int, y: Int) {
+        if (window !== overlay || (overlay.params.x == x && overlay.params.y == y)) return
+        overlay.params.x = x
+        overlay.params.y = y
+        if (tryWindowOperation { overlay.manager.updateViewLayout(overlay.view, overlay.params) }) {
+            position = x to y
+        } else {
+            removeWindow()
         }
     }
 
     private fun removeWindow() {
         val current = window ?: return
         window = null
+        current.snapAnimator?.cancel()
         tryWindowOperation { current.manager.removeViewImmediate(current.view) }
     }
 
@@ -135,18 +196,23 @@ object FloatingClockOverlay {
         val manager: WindowManager,
         val view: ClockView,
         val params: WindowManager.LayoutParams
-    )
+    ) {
+        var snapAnimator: ValueAnimator? = null
+    }
 
     private class ClockView(context: Context) : LinearLayout(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val ring = RingView(context)
         private val timer = TextView(context).apply {
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-            textSize = 27f
+            textSize = 24f
             setTextColor(Color.WHITE)
             includeFontPadding = false
-            gravity = Gravity.CENTER
+            isSingleLine = true
         }
         private val appName = TextView(context).apply {
             textSize = 11f
+            setTextColor(0xFFC5C5CA.toInt())
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
         }
@@ -154,64 +220,164 @@ object FloatingClockOverlay {
             text = "加时"
             textSize = 10f
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(context.dp(6), 0, context.dp(6), 0)
+            setTextColor(0xFFFFB340.toInt())
         }
-        private val progress = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
-            isIndeterminate = false
-            max = 1_000
-            minimumHeight = 0
-        }
-        private var warningStyle: Boolean? = null
+        private var warning = false
+        private var pulseAnimator: ValueAnimator? = null
+        private var pulse = 0f
 
         init {
-            orientation = VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(context.dp(19), context.dp(9), context.dp(19), context.dp(10))
-            elevation = context.dp(6).toFloat()
-            addView(timer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-            addView(LinearLayout(context).apply {
-                gravity = Gravity.CENTER
-                addView(appName, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-                addView(bonus, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                    marginStart = context.dp(5)
-                })
-            }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-            addView(progress, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(3)).apply {
-                topMargin = context.dp(5)
+            setWillNotDraw(false)
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(context.dp(18), context.dp(13), context.dp(16), context.dp(13))
+            addView(ring, LayoutParams(context.dp(29), context.dp(29)).apply {
+                marginEnd = context.dp(10)
             })
+            addView(LinearLayout(context).apply {
+                orientation = VERTICAL
+                addView(timer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+                addView(LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(appName, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+                    addView(bonus, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                        marginStart = context.dp(4)
+                    })
+                }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         }
 
         fun render(state: ActiveSessionState) {
-            val warning = state.phase == SessionPhase.WARNING
-            if (warningStyle != warning) {
-                warningStyle = warning
-                val accent = if (warning) 0xFFFF9269.toInt() else 0xFF65E3E1.toInt()
-                val track = if (warning) 0xFF65392F.toInt() else 0xFF214754.toInt()
-                background = GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR,
-                    if (warning) intArrayOf(0xED422522.toInt(), 0xF323161A.toInt())
-                    else intArrayOf(0xED17334D.toInt(), 0xF30C192C.toInt())
-                ).apply {
-                    cornerRadius = context.dp(48).toFloat()
-                    setStroke(context.dp(1), track)
-                }
-                appName.setTextColor(accent)
-                bonus.setTextColor(accent)
-                bonus.background = GradientDrawable().apply {
-                    cornerRadius = context.dp(8).toFloat()
-                    setColor(track)
-                }
-                progress.progressTintList = ColorStateList.valueOf(accent)
-                progress.progressBackgroundTintList = ColorStateList.valueOf(track)
+            val nextWarning = state.phase == SessionPhase.WARNING
+            if (warning != nextWarning) {
+                warning = nextWarning
+                updatePulse()
             }
-
             val seconds = state.remainingSeconds
             timer.text = String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60)
             appName.text = state.appName
-            appName.gravity = if (state.isBegBonusMode) Gravity.START else Gravity.CENTER
             bonus.visibility = if (state.isBegBonusMode) View.VISIBLE else View.GONE
-            progress.progress = (seconds.toLong() * progress.max / state.limitSeconds.coerceAtLeast(1))
-                .coerceIn(0L, progress.max.toLong()).toInt()
+            ring.setRemaining((seconds.toFloat() / state.limitSeconds.coerceAtLeast(1)).coerceIn(0f, 1f))
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            updatePulse()
+        }
+
+        override fun onDetachedFromWindow() {
+            pulseAnimator?.cancel()
+            pulseAnimator = null
+            super.onDetachedFromWindow()
+        }
+
+        private fun updatePulse() {
+            pulseAnimator?.cancel()
+            pulseAnimator = null
+            renderPulse(0f)
+            if (!warning || !isAttachedToWindow || !ValueAnimator.areAnimatorsEnabled()) return
+            pulseAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 850L
+                interpolator = AccelerateDecelerateInterpolator()
+                repeatCount = ValueAnimator.INFINITE
+                repeatMode = ValueAnimator.REVERSE
+                addUpdateListener { renderPulse(it.animatedValue as Float) }
+                start()
+            }
+        }
+
+        private fun renderPulse(value: Float) {
+            pulse = value
+            ring.accent = if (warning) ColorUtils.blendARGB(0xFFFF9500.toInt(), 0xFFFF453A.toInt(), pulse)
+            else 0xFF34C759.toInt()
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val inset = context.dp(4).toFloat()
+            val radius = (height - 2 * inset) / 2
+            paint.style = Paint.Style.FILL
+            paint.color = 0xF5101012.toInt()
+            canvas.drawRoundRect(inset, inset, width - inset, height - inset, radius, radius, paint)
+            if (warning) {
+                for (layer in 3 downTo 1) {
+                    val spread = inset * layer / 4f
+                    val edge = inset - spread
+                    paint.color = ColorUtils.setAlphaComponent(ring.accent, ((14 + pulse * 30) / layer).roundToInt())
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = context.dp(1).toFloat()
+                    canvas.drawRoundRect(edge, edge, width - edge, height - edge, radius + spread, radius + spread, paint)
+                }
+            }
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = context.dp(1).toFloat()
+            paint.color = if (warning) ColorUtils.setAlphaComponent(ring.accent, (90 + pulse * 100).roundToInt())
+            else 0x38FFFFFF
+            canvas.drawRoundRect(inset, inset, width - inset, height - inset, radius, radius, paint)
+        }
+    }
+
+    private class RingView(context: Context) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = context.dp(2).toFloat()
+            strokeCap = Paint.Cap.ROUND
+        }
+        private var fraction = 0f
+        private var target: Float? = null
+        private var progressAnimator: ValueAnimator? = null
+        var accent = 0xFF34C759.toInt()
+            set(value) {
+                if (field == value) return
+                field = value
+                invalidate()
+            }
+
+        fun setRemaining(value: Float) {
+            if (target == value) return
+            val animate = target != null && isAttachedToWindow && ValueAnimator.areAnimatorsEnabled()
+            target = value
+            progressAnimator?.cancel()
+            if (!animate) {
+                fraction = value
+                invalidate()
+                return
+            }
+            progressAnimator = ValueAnimator.ofFloat(fraction, value).apply {
+                duration = 280L
+                interpolator = DecelerateInterpolator()
+                addUpdateListener {
+                    fraction = it.animatedValue as Float
+                    invalidate()
+                }
+                start()
+            }
+        }
+
+        override fun onDetachedFromWindow() {
+            progressAnimator?.cancel()
+            progressAnimator = null
+            super.onDetachedFromWindow()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val centerX = width / 2f
+            val centerY = height / 2f
+            val radius = minOf(centerX, centerY) - paint.strokeWidth
+            paint.color = 0x38FFFFFF
+            canvas.drawCircle(centerX, centerY, radius, paint)
+            if (fraction > 0f) {
+                paint.color = accent
+                canvas.drawArc(
+                    centerX - radius, centerY - radius, centerX + radius, centerY + radius,
+                    -90f, 360f * fraction, false, paint
+                )
+            }
+            paint.color = accent
+            paint.style = Paint.Style.FILL
+            canvas.drawCircle(centerX, centerY, context.dp(2).toFloat(), paint)
+            paint.style = Paint.Style.STROKE
         }
     }
 

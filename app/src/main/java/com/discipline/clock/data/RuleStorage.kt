@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -26,6 +27,10 @@ object RuleStorage {
     private const val KEY_STATS_BEG_TAPS = "stats_beg_taps"
     private const val KEY_APP_BEG_COUNTS = "app_beg_counts_json"
     private const val KEY_MASTER_ENABLED = "master_enabled"
+    private const val KEY_AUTO_UNLOCK_ENABLED = "auto_unlock_enabled"
+    private const val KEY_AUTO_UNLOCK_HOUR = "auto_unlock_hour"
+    private const val KEY_AUTO_UNLOCK_MINUTE = "auto_unlock_minute"
+    private const val KEY_AUTO_UNLOCK_TARGET_MS = "auto_unlock_target_ms"
 
     @Volatile
     private var initialized = false
@@ -42,6 +47,9 @@ object RuleStorage {
 
     private val _masterEnabled = MutableStateFlow(true)
     val masterEnabled: StateFlow<Boolean> = _masterEnabled.asStateFlow()
+
+    private val _autoUnlockSchedule = MutableStateFlow(AutoUnlockSchedule())
+    val autoUnlockSchedule: StateFlow<AutoUnlockSchedule> = _autoUnlockSchedule.asStateFlow()
 
     private val cooldownEndMap = mutableMapOf<String, Long>()
     private val pendingBonusMap = mutableMapOf<String, Int>()
@@ -66,6 +74,13 @@ object RuleStorage {
     private fun loadFromPrefs() {
         _masterEnabled.value = prefs.getBoolean(KEY_MASTER_ENABLED, true)
 
+        _autoUnlockSchedule.value = AutoUnlockSchedule(
+            enabled = prefs.getBoolean(KEY_AUTO_UNLOCK_ENABLED, false),
+            hour = prefs.getInt(KEY_AUTO_UNLOCK_HOUR, 22),
+            minute = prefs.getInt(KEY_AUTO_UNLOCK_MINUTE, 30),
+            targetEpochMs = prefs.getLong(KEY_AUTO_UNLOCK_TARGET_MS, 0L)
+        )
+
         // Load rules
         val rulesJson = prefs.getString(KEY_RULES, null)
         val loadedRules = mutableListOf<AppRule>()
@@ -74,6 +89,12 @@ object RuleStorage {
                 val arr = JSONArray(rulesJson)
                 for (i in 0 until arr.length()) {
                     val obj = arr.getJSONObject(i)
+                    val catName = obj.optString("category", AppCategory.OTHER.name)
+                    val category = try {
+                        AppCategory.valueOf(catName)
+                    } catch (_: Exception) {
+                        AppCategory.OTHER
+                    }
                     loadedRules.add(
                         AppRule(
                             packageName = obj.getString("packageName"),
@@ -83,7 +104,8 @@ object RuleStorage {
                             begTapTarget = obj.optInt("begTapTarget", 50),
                             begBonusSeconds = obj.optInt("begBonusSeconds", 600),
                             escalateBegTaps = obj.optBoolean("escalateBegTaps", true),
-                            enabled = obj.optBoolean("enabled", true)
+                            enabled = obj.optBoolean("enabled", true),
+                            category = category
                         )
                     )
                 }
@@ -173,6 +195,73 @@ object RuleStorage {
         prefs.edit().putBoolean(KEY_MASTER_ENABLED, enabled).apply()
     }
 
+    /**
+     * 设置「到几点钟自动完全解锁」：
+     * 如果设定的时分在当前时间之前，则自动顺延至明天该时间点。
+     */
+    @Synchronized
+    fun setAutoUnlockSchedule(context: Context, enabled: Boolean, hour: Int, minute: Int) {
+        ensureInit(context)
+        val h = hour.coerceIn(0, 23)
+        val m = minute.coerceIn(0, 59)
+        val targetMs = if (enabled) {
+            val cal = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, h)
+                set(Calendar.MINUTE, m)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            if (cal.timeInMillis <= System.currentTimeMillis()) {
+                cal.add(Calendar.DAY_OF_YEAR, 1)
+            }
+            cal.timeInMillis
+        } else {
+            0L
+        }
+        val schedule = AutoUnlockSchedule(
+            enabled = enabled,
+            hour = h,
+            minute = m,
+            targetEpochMs = targetMs
+        )
+        _autoUnlockSchedule.value = schedule
+        prefs.edit()
+            .putBoolean(KEY_AUTO_UNLOCK_ENABLED, enabled)
+            .putInt(KEY_AUTO_UNLOCK_HOUR, h)
+            .putInt(KEY_AUTO_UNLOCK_MINUTE, m)
+            .putLong(KEY_AUTO_UNLOCK_TARGET_MS, targetMs)
+            .apply()
+    }
+
+    /**
+     * 检查是否已经到达「自动完全解锁时间」。
+     * 如果到达：自动关闭全局管控、清空所有冷却锁、关闭本次定时解锁计划，并返回 true。
+     */
+    @Synchronized
+    fun checkAndApplyAutoUnlock(context: Context): Boolean {
+        ensureInit(context)
+        val schedule = _autoUnlockSchedule.value
+        if (!schedule.enabled || schedule.targetEpochMs <= 0L) return false
+        if (System.currentTimeMillis() < schedule.targetEpochMs) return false
+
+        // Trigger full auto-unlock!
+        _masterEnabled.value = false
+        cooldownEndMap.clear()
+        pendingBonusMap.clear()
+        val cleared = schedule.copy(enabled = false, targetEpochMs = 0L)
+        _autoUnlockSchedule.value = cleared
+        _activeSession.value = ActiveSessionState()
+
+        prefs.edit()
+            .putBoolean(KEY_MASTER_ENABLED, false)
+            .putBoolean(KEY_AUTO_UNLOCK_ENABLED, false)
+            .putLong(KEY_AUTO_UNLOCK_TARGET_MS, 0L)
+            .apply()
+        saveCooldownsLocked()
+        saveBonusesLocked()
+        return true
+    }
+
     @Synchronized
     fun upsertRule(context: Context, rule: AppRule) {
         ensureInit(context)
@@ -181,6 +270,60 @@ object RuleStorage {
         if (idx >= 0) list[idx] = rule else list.add(rule)
         _rules.value = list
         saveRulesLocked(list)
+    }
+
+    /**
+     * 批量同步某个分类下的受控应用（用于「一键锁视频 / 一键锁游戏 / 分类内自由勾选取消」）
+     */
+    @Synchronized
+    fun syncCategoryApps(
+        context: Context,
+        category: AppCategory,
+        selectedApps: List<InstalledAppInfo>,
+        allCategoryPackageNames: Set<String>,
+        singleSessionLimitSeconds: Int = 900,
+        cooldownSeconds: Int = 600,
+        begTapTarget: Int = 50,
+        begBonusSeconds: Int = 600,
+        escalateBegTaps: Boolean = true
+    ) {
+        ensureInit(context)
+        val selectedPkgs = selectedApps.map { it.packageName }.toSet()
+        val existingByPkg = _rules.value.associateBy { it.packageName }
+        val result = _rules.value.filterNot { it.packageName in allCategoryPackageNames }.toMutableList()
+
+        // Remove cooldowns for deselected apps in this category
+        (allCategoryPackageNames - selectedPkgs).forEach { removedPkg ->
+            cooldownEndMap.remove(removedPkg)
+            pendingBonusMap.remove(removedPkg)
+        }
+
+        // Keep existing custom config or create new rule for selected apps
+        selectedApps.forEach { app ->
+            val old = existingByPkg[app.packageName]
+            if (old != null) {
+                result.add(old.copy(enabled = true, category = category))
+            } else {
+                result.add(
+                    AppRule(
+                        packageName = app.packageName,
+                        appName = app.appName,
+                        singleSessionLimitSeconds = singleSessionLimitSeconds,
+                        cooldownSeconds = cooldownSeconds,
+                        begTapTarget = begTapTarget,
+                        begBonusSeconds = begBonusSeconds,
+                        escalateBegTaps = escalateBegTaps,
+                        enabled = true,
+                        category = category
+                    )
+                )
+            }
+        }
+
+        _rules.value = result
+        saveRulesLocked(result)
+        saveCooldownsLocked()
+        saveBonusesLocked()
     }
 
     @Synchronized
@@ -229,15 +372,11 @@ object RuleStorage {
         return endMs
     }
 
-    /**
-     * 计算某应用当前这一次求饶需要点击的次数（支持越求越难递增）
-     */
     @Synchronized
     fun getRequiredBegTaps(rule: AppRule): Int {
         ensureDateCurrentLocked()
         val count = todayAppBegCounts[rule.packageName] ?: 0
         if (!rule.escalateBegTaps) return rule.begTapTarget.coerceAtLeast(1)
-        // 第1次: 1x, 第2次: 1.5x, 第3次: 2x ... 上限 4x
         val multiplier = (1.0 + count * 0.5).coerceAtMost(4.0)
         return (rule.begTapTarget * multiplier).toInt().coerceAtLeast(1)
     }
@@ -248,12 +387,6 @@ object RuleStorage {
         return todayAppBegCounts[packageName] ?: 0
     }
 
-    /**
-     * 「求求你让我继续看」点满后调用：
-     * 1. 立即解除该应用当前冷却锁；
-     * 2. 写入一次性的解放加时时长（默认 10 分钟），供监控引擎接管倒计时；
-     * 3. 更新今日求饶战绩。
-     */
     @Synchronized
     fun grantBegBonus(context: Context, packageName: String, tapsDone: Int, bonusSeconds: Int = 600) {
         ensureInit(context)
@@ -278,9 +411,6 @@ object RuleStorage {
             .apply()
     }
 
-    /**
-     * 监控引擎在重新进入目标应用时消耗一次“求饶解放加时”，返回加时秒数（无则返回 null）
-     */
     @Synchronized
     fun consumePendingBonusSeconds(context: Context, packageName: String): Int? {
         ensureInit(context)
@@ -302,6 +432,7 @@ object RuleStorage {
                     put("begBonusSeconds", r.begBonusSeconds)
                     put("escalateBegTaps", r.escalateBegTaps)
                     put("enabled", r.enabled)
+                    put("category", r.category.name)
                 }
             )
         }

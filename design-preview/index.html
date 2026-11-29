@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>自律时钟 · 交互设计预览</title>
+<style>
+:root{--paper:#f5f5f7;--ink:#1d1d1f;--line:#e8e8ed;--muted:#68686f;--blue:#007aff;--link:#005abf;--green:#34c759;--orange:#ff9500;--red:#ff3b30;--spring:cubic-bezier(.22,1.63,.43,1);--ease:cubic-bezier(.2,.7,.25,1);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink)}
+*{box-sizing:border-box}body,h1,h2,h3,p{margin:0}button,input,select{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none}button:disabled{cursor:default;opacity:.65}:focus-visible{outline:2px solid var(--blue);outline-offset:3px}small,.muted{color:var(--muted);font-size:12px;line-height:1.65}.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-variant-numeric:tabular-nums}.row{display:flex;align-items:center;gap:10px}.grow{flex:1;min-width:0}.stack{display:grid;gap:10px}.ico{width:19px;height:19px;flex:none;display:block;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}.squish{transition:transform .42s var(--spring)}.squish:active:not(:disabled){transform:scale(1.04,.93);transition-duration:.1s}
+.mast{height:62px;padding:0 clamp(18px,4vw,60px);display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);font-size:14px;font-weight:750}.mark,.tile{display:grid;place-items:center;width:34px;height:34px;flex:none;border-radius:11px;background:var(--tint,#eaf3ff);color:var(--accent,var(--link))}.mark{background:var(--ink);color:white;width:29px;height:29px;border-radius:9px}.tag{border:1px solid var(--line);border-radius:30px;padding:6px 9px;color:var(--muted);font-size:11px}.workspace{display:grid;grid-template-columns:minmax(199px,1fr) minmax(381px,1.95fr) minmax(199px,1fr);min-height:calc(100svh - 62px)}.rail{padding:clamp(20px,3.2vw,54px);padding-top:clamp(30px,7vh,75px)}.rail h1{font-size:clamp(32px,3.5vw,53px);letter-spacing:-.07em;line-height:1.12;margin-bottom:14px}.intro{max-width:24ch;font-size:13px}.label{margin:30px 0 10px;color:var(--muted);font-size:11px;letter-spacing:.12em;font-weight:700}.nav button{display:flex;align-items:center;gap:10px;padding:10px;width:100%;text-align:left;border-radius:12px;font-size:13px;font-weight:700;white-space:nowrap}.nav button:hover,.soft:hover{background:#ededf2}.nav button[aria-current]{background:#eaf3ff;color:var(--link)}.nav .mono{margin-left:auto;color:var(--muted);font-size:10px}.note{border-top:1px solid var(--line);margin-top:22px;padding-top:15px}.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--green)}
+.stage{background:#efeff2;border-inline:1px solid var(--line);display:grid;justify-items:center;align-content:center;gap:11px;padding:16px 10px}.caption{font-size:10px;color:var(--muted);letter-spacing:.14em}.phone{width:min(390px,100%);height:clamp(660px,calc(100svh - 116px),820px);padding:6px;background:#15161a;border:1px solid #53545c;border-radius:46px;box-shadow:0 0 0 2px #d1d1d8,0 17px 42px #28283823}.screen{height:100%;position:relative;isolation:isolate;overflow:hidden;border-radius:39px;background:var(--paper);display:flex;flex-direction:column}.screen.dark{background:#0b0c10;color:#f7f7fa}.status{height:51px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 23px;font-size:12px;font-weight:750}.status .ico{width:46px;height:16px}.camera{position:absolute;z-index:4;top:9px;left:50%;transform:translateX(-50%);width:98px;height:27px;background:#050506;border-radius:20px;pointer-events:none}.camera::after{content:"";position:absolute;width:7px;height:7px;right:9px;top:10px;border-radius:50%;background:#161727}.screen[data-page=island] .camera{display:none}.pages{flex:1;min-height:0;overflow:auto;scrollbar-width:none;overscroll-behavior:contain}.homebar{height:18px;display:grid;place-items:center;flex:none}.homebar::after{content:"";width:105px;height:4px;border-radius:10px;background:currentColor}.content{padding:0 14px 14px}.head{min-height:54px;margin-bottom:8px}.head h2{font-size:28px;line-height:1.11;letter-spacing:-.055em}.head p{margin-top:5px}.icon{width:34px;height:34px;display:grid;place-items:center;flex:none;border-radius:50%;background:#eaeaef}.icon .ico{width:16px;height:16px}
+.card{padding:15px;border:1px solid var(--line);border-radius:24px;background:white}.title{font-size:14px;font-weight:750}.pill,.soft,.primary{font-size:12px;font-weight:750;border-radius:12px;padding:8px 10px}.pill{white-space:nowrap;border-radius:99px;background:#eaf3ff;color:var(--link);font-size:11px}.pill.ok,.permit.ok{background:#e8f8ed;color:#21733a}.pill.warn{background:#fff1df;color:#8b4b00}.soft{background:var(--paper);color:var(--link)}.primary{background:var(--blue);color:#07182c;min-height:38px}.primary:hover{background:#3293ff}.link{color:var(--link);font-weight:750;font-size:12px;padding:4px 0}.link:hover{text-decoration:underline}.switch{width:42px;height:25px;border-radius:99px;background:#d8d8df;padding:3px;display:flex;align-items:center;flex:none;transition:background .25s}.switch[aria-checked=true]{background:#248a3d}.switch::after{content:"";width:19px;height:19px;border-radius:50%;background:#fff;transition:transform .3s var(--spring)}.switch[aria-checked=true]::after{transform:translateX(17px)}.permit{padding:9px 12px;border-radius:17px;background:#eaf3ff;color:#194374}.schedule-time{font-size:26px;letter-spacing:-.07em;font-weight:750;margin-top:5px}.schedule-time small{letter-spacing:0;margin-left:8px}.section-head{margin:0 2px 6px}.stats{padding:11px 15px}.stats>div{width:50%}.stats>div+div{border-left:1px solid var(--line);padding-left:14px}.stat{font-size:24px;font-weight:750;letter-spacing:-.06em}.app-list{padding:0 12px}.app-row{min-height:44px;font-size:12px}.app-row+.app-row,.app-footer{border-top:1px solid var(--line)}.app-row button{text-align:left;padding:8px 0}.badge{width:27px;height:27px;border-radius:8px;color:white;background:var(--badge);display:grid;place-items:center;font-weight:800;flex:none}.app-footer{padding:6px 0}.cat{display:grid;gap:10px}.cat-body{width:100%;padding:0;text-align:left}.cat-foot{border-top:1px solid var(--line);padding-top:8px}.ticks{display:flex;gap:4px}.ticks i{width:12px;height:4px;border-radius:4px;background:#ededf1}.ticks .on{background:var(--accent)}
+.box{border:1px solid var(--line);border-radius:17px;padding:13px}.box h3{font-size:13px}.box label,.sheet label{font-size:12px}.field{width:100%;border:1px solid var(--line);border-radius:10px;background:var(--paper);min-height:35px;padding:5px 8px}.reset{margin-top:15px;padding:5px 0}.reset:hover{text-decoration:underline}.segments{display:flex;gap:3px;padding:3px;border-radius:11px;background:#eaeaef}.segments button{flex:1;font-size:11px;font-weight:750;border-radius:8px;padding:7px 3px}.segments button[aria-pressed=true]{background:white;color:var(--link)}
+.animate .enter{animation:enter .42s both var(--ease);animation-delay:calc(var(--order,0)*42ms)}@keyframes enter{from{opacity:0;translate:0 7px}to{opacity:1;translate:0 0}}
+.island-page{height:100%;min-height:455px;display:flex;flex-direction:column;gap:12px}.island-field{flex:1;min-height:210px;border:1px dashed #d2d3dc;border-radius:24px;display:grid;place-items:center;text-align:center;background:#ededf2;padding:15px}.island-field .ico{margin:0 auto 8px}.island{position:absolute;z-index:5;left:0;top:0;width:154px;height:35px;display:flex;align-items:center;justify-content:center;gap:8px;border-radius:24px;background:#111217f5;color:white;box-shadow:inset 0 0 0 1px #363740;cursor:grab;touch-action:none;user-select:none;transition:transform .45s var(--spring)}.island.dragging{cursor:grabbing;transition:none}.island strong{font-size:15px}.island .ico{width:15px;color:var(--green)}.island span{font-size:10px;color:#ddd}.island.warn .ico,.island.warn strong,.island.bonus .ico{color:#ffad52}.island.warn{animation:warning 1.5s ease-in-out infinite alternate}@keyframes warning{from{box-shadow:inset 0 0 0 1px #ff950087,0 0 2px #ff950020}to{box-shadow:inset 0 0 0 1px #ff3b30,0 0 17px #ff3b3070}}
+.lock-page{min-height:100%;text-align:center;padding:6px 14px 9px;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;gap:10px}.lock-page h2{font-size:27px;letter-spacing:-.04em}.dark-note{color:#aaacb8;font-size:12px;line-height:1.65}.lock-mark{background:#321d25;color:#ff746b;width:36px;height:36px;border-radius:12px;display:grid;place-items:center;margin:0 auto 8px}.dial{width:clamp(166px,26vh,213px);aspect-ratio:1;display:grid;place-items:center;position:relative;margin:0 auto}.dial svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;transform:rotate(-90deg)}.dial circle{fill:none;stroke-width:4}.track{stroke:#292c36}.arc{stroke:var(--orange);stroke-linecap:round;stroke-dasharray:100;transition:stroke-dashoffset .54s var(--spring),stroke .25s}.dial.bump svg{animation:breathe .43s var(--ease)}@keyframes breathe{45%{transform:rotate(-90deg) scale(1.045)}}.dial-time{font-size:44px;font-weight:750;letter-spacing:-.08em;line-height:1.12}.chip-dark{border-radius:99px;padding:6px 10px;background:#2a211c;color:#ffc37a;font-size:11px}.beg-card{width:100%;border:1px solid #262934;border-radius:24px;background:#16181f;padding:9px 12px 13px}.beg-zone{position:relative;height:58px;display:grid;place-items:center}.beg-wrap{width:calc(100% - 29px);position:relative;transition:transform .47s var(--spring);z-index:1}.beg{width:100%;min-height:40px;background:var(--orange);color:#211305;border-radius:13px;font-size:13px;font-weight:800}.rip{position:absolute;width:29px;height:29px;pointer-events:none;border:1px solid #ffbe65;border-radius:50%;animation:ripple .52s var(--ease) both}@keyframes ripple{from{transform:translate(-50%,-50%) scale(.5);opacity:.88}to{transform:translate(-50%,-50%) scale(6);opacity:0}}.lock-back{color:#c2c4d0;font-size:12px;padding:7px}.lock-back:hover{text-decoration:underline}.won .lock-mark{background:#183425;color:#72ea91}.won .arc{stroke:var(--green)}.won .dial{animation:reward .65s var(--spring)}@keyframes reward{0%{transform:scale(.91)}55%{transform:scale(1.07)}100%{transform:none}}.spark{position:absolute;pointer-events:none;left:50%;top:50%;width:6px;height:6px;border-radius:50%;background:var(--spark);animation:spark .76s var(--ease) both}@keyframes spark{to{transform:translate(var(--sx),var(--sy)) scale(.25);opacity:0}}
+.sheet{position:absolute;inset:auto 0 0;width:100%;max-width:none;max-height:88%;margin:0;border:0;border-radius:26px 26px 0 0;padding:12px 17px 23px;background:white;color:var(--ink);overflow:auto;z-index:9;box-shadow:0 0 0 100vmax #15162356}.sheet[open]{animation:rise .33s var(--ease) both}@keyframes rise{from{opacity:.45;transform:translateY(25px)}to{opacity:1;transform:none}}.sheet h2{font-size:23px;letter-spacing:-.035em}.handle{width:32px;height:4px;background:#d6d6dc;border-radius:6px;margin:0 auto 12px}.sheet-head{margin-bottom:13px}.sheet input[type=checkbox]{margin-left:auto;width:17px;height:17px;accent-color:var(--blue)}.sheet .preset{flex:1;white-space:nowrap}.toast{position:absolute;z-index:10;bottom:27px;left:50%;width:max-content;max-width:90%;transform:translateX(-50%);border-radius:14px;background:#25262e;color:white;padding:9px 13px;font-size:12px;text-align:center;opacity:0;pointer-events:none;transition:opacity .2s}.toast.on{opacity:1}
+.phone{height:clamp(660px,calc(100svh - 126px),820px)}
+.sheet .preset{padding-inline:5px}
+.island::after{content:"";position:absolute;bottom:4px;left:19px;width:calc(100% - 38px);height:2px;border-radius:2px;background:currentColor;color:#85de9a;transform:scaleX(var(--remaining,1));transform-origin:left;transition:transform .55s var(--ease)}
+.island.warn::after,.island.bonus::after{color:#ffad52}.island{padding-bottom:2px}
+@media(max-width:980px){.rail{padding-inline:16px}.nav .mono{display:none}}
+@media(max-width:800px){.mast{height:52px}.workspace{display:flex;flex-direction:column}.rail{padding:16px max(14px,calc((100% - 500px)/2))}.rail h1{font-size:27px;margin-bottom:5px}.rail h1 br,.left .label,.note{display:none}.intro{max-width:none}.nav{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:10px;gap:2px}.nav button{padding:8px 5px;font-size:12px}.stage{border-inline:0}.phone{height:clamp(620px,84svh,785px)}.rail .label{margin-top:0}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001ms!important;transition-duration:.001ms!important}}
+</style>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+<symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1.4"/><rect x="14" y="4" width="6" height="6" rx="1.4"/><rect x="4" y="14" width="6" height="6" rx="1.4"/><rect x="14" y="14" width="6" height="6" rx="1.4"/></symbol>
+<symbol id="i-island" viewBox="0 0 24 24"><rect x="2.5" y="7" width="19" height="10" rx="5"/><path d="M7 12h4m5 0h1"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></symbol>
+<symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 7-2m-3 9v3"/></symbol>
+<symbol id="i-next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="m14 5-7 7 7 7"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4.5 6v5c0 5 3 8 7.5 10 4.5-2 7.5-5 7.5-10V6Z"/><path d="m8.5 11.5 2.3 2.3 4.5-4.5"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+<symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="4"/><path d="m10 9 5 3-5 3Z"/></symbol>
+<symbol id="i-game" viewBox="0 0 24 24"><path d="M7 7h10a4 4 0 0 1 4 3l1 5a3 3 0 0 1-5 3l-2-2H9l-2 2a3 3 0 0 1-5-3l1-5a4 4 0 0 1 4-3Zm0 3v5m-2.5-2.5h5m6 0h.1m3-2h.1"/></symbol>
+<symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-1 9-1V5c-3-1-6-1-9 1Zm0 0v14"/></symbol>
+<symbol id="i-chat" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 1-8 8H5l1.5-3A8 8 0 1 1 20 11ZM8.5 11h.1m3.4 0h.1m3.4 0h.1"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+<symbol id="i-drag" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3m12-6 3 3-3 3"/></symbol>
+<symbol id="i-status" viewBox="0 0 53 16"><path d="M2 12v-2m4 2V8m4 4V6m4 6V4m5 3a8 8 0 0 1 11 0m-8 3a4 4 0 0 1 5 0m-2.5 2h.1M51 7v3"/><rect x="34" y="5" width="15" height="7" rx="2"/><path d="M36 8.5h10" stroke-width="3"/></symbol>
+</svg>
+<header class="mast"><div class="row"><span class="mark"><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg></span>自律时钟</div><span class="tag mono">v0.2 / 设计预览</span></header>
+<main class="workspace">
+  <aside class="rail left"><h1>把时间<br>还给自己。</h1><p class="muted intro">为容易刷过头的时刻，留一道可以自己设定的界线。</p><p class="label">切换预览画面</p><nav id="nav" class="nav stack" aria-label="预览页面"></nav><p class="note muted"><span class="dot"></span> 离线原型 · 不访问设备权限</p></aside>
+  <section class="stage" aria-label="手机样机"><div class="phone"><div class="screen" id="screen" data-page="home">
+    <div class="status"><span class="mono" id="status-time">21:35</span><svg class="ico" aria-hidden="true" viewBox="0 0 53 16"><use href="#i-status"/></svg></div><div class="camera" aria-hidden="true"></div>
+    <div class="pages" id="pages" tabindex="0" aria-label="手机屏幕内容"></div><div class="homebar" aria-hidden="true"></div><div id="toast" class="toast" role="status"></div><dialog class="sheet" id="sheet" aria-labelledby="sheet-title"></dialog>
+  </div></div><div class="caption mono">自律时钟 / 手机交互样机</div></section>
+  <aside class="rail"><p class="label">当前画面 · 演示参数</p><div class="stack" id="controls"></div><button class="reset muted" data-action="reset">↺ 恢复初始演示</button></aside>
+</main>
+<script>
+const find = id => document.getElementById(id);
+const nav = find('nav'), screen = find('screen'), pages = find('pages'), controls = find('controls'), sheet = find('sheet'), toast = find('toast');
+const icon = name => `<svg class="ico" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+const tile = name => `<span class="tile">${icon(name)}</span>`;
+const btn = (label,action,value='',style='soft') => `<button class="${style} squish" data-action="${action}" data-value="${value}">${label}</button>`;
+const toggle = (label,action,checked) => `<button class="switch" role="switch" aria-label="${label}" aria-checked="${checked}" data-action="${action}"></button>`;
+const navItems = [['home','首页仪表盘','clock'],['categories','一键分类速锁','grid'],['island','灵动岛时钟','island'],['lock','强制锁屏','lock']];
+const categories = [
+  ['视频与短视频','video','#feeef2','#b82750',[['douyin','抖音','♪','#24242b'],['bili','哔哩哔哩（B站）','哔','#a92b5b'],['kuaishou','快手','快','#b44513'],['iqiyi','爱奇艺','爱','#257434']]],
+  ['手机游戏','game','#f0ebff','#6940ac',[['honor','王者荣耀','王','#805d32'],['peace','和平精英','和','#386448'],['genshin','原神','原','#4f6190'],['hsr','崩坏：星穹铁道','星','#56477f']]],
+  ['小说与漫画','book','#fff2e1','#a45200',[['fanqie','番茄小说','番','#be401b'],['qidian','起点读书','起','#a02638'],['qqread','QQ 阅读','阅','#305fcc'],['kuaikan','快看漫画','漫','#66520e']]],
+  ['社交与社区','chat','#e6f7ee','#237746',[['red','小红书','红','#bd2944'],['wechat','微信','微','#1d8244'],['weibo','微博','博','#b74913'],['zhihu','知乎','知','#275dd0']]]
+];
+const otherApps = [['music','网易云音乐','云','#b92840'],['podcast','小宇宙','宇','#3864a9']];
+const apps = [...categories.flatMap(category=>category[4]),...otherApps];
+const permissions = [['无障碍服务','识别当前正在使用的应用。'],['悬浮窗','在其他应用上方显示自律时钟。'],['电池优化豁免','让后台计时持续运行。'],['通知权限','显示自律状态和到时提醒。']];
+const modes = {normal:['正常',342],warn:['预警',15],bonus:['求饶加时',600]};
+const messages = ['求求你让我继续看','真的就再看最后一条！','手指酸了也要刷吗？','快醒醒，放下手机吧！','服了你了，马上放行…'];
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const initial = () => ({page:'home',active:true,on:true,time:'22:30',next:false,now:1295,origin:Date.now(),ready:0,selected:new Map([['douyin',900],['red',900]]),stats:0,mode:'normal',islandEnd:0,pos:null,lockApp:'douyin',target:100,taps:0,lockEnd:0,won:false});
+let state=initial(), draft, sheetOrigin, toastTimer, drag, generation=0;
+const now = () => state.now+(Date.now()-state.origin)/60000;
+const clock = seconds => `${String(Math.floor(seconds/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`;
+const wall = minute => clock(Math.floor(minute%1440));
+const remaining = end => Math.max(0,Math.ceil((end-Date.now())/1000));
+const scheduleLabel = () => `${state.next?'次日 ':''}${state.time}`;
+const duration = value => value<60?`${value} 秒`:`${value/60} 分钟`;
+const options = value => [15,900,1800].map(seconds=>`<option value="${seconds}" ${seconds===value?'selected':''}>${duration(seconds)}${seconds===15?'（测试）':''}</option>`).join('');
+const badge = app => `<span class="badge" style="--badge:${app[3]}" aria-hidden="true">${app[2]}</span>`;
+const heading = (title,subtitle) => `<header class="head enter"><div class="row"><button class="icon" data-action="page" data-value="home" aria-label="返回首页">${icon('back')}</button><h2>${title}</h2></div><p class="muted">${subtitle}</p></header>`;
+
+function armSchedule() {
+  const [hours,minutes]=state.time.split(':').map(Number);
+  const current=now(), today=Math.floor(current/1440)*1440, target=today+hours*60+minutes;
+  state.due=target+(state.next||target<=current?1440:0);
+  state.next=state.due>=today+1440;
+}
+
+function homeView() {
+  const managed=apps.filter(app=>state.selected.has(app[0])), ready=state.ready===permissions.length;
+  return `<div class="content stack">
+    <header class="head row enter"><div class="grow"><small>专注于当下</small><h2>自律时钟</h2></div>${toggle('全局自律开关','active',state.active)}<button class="icon" data-action="page" data-value="lock" aria-label="预览锁屏">${icon('lock')}</button></header>
+    <div class="permit row enter ${ready?'ok':''}" style="--order:1">${icon(ready?'check':'shield')}<div class="grow"><div class="title">${ready?'已全面就绪':'一键权限向导'}</div>${ready?'':`<small>还差 ${permissions.length-state.ready} 项权限</small>`}</div>${ready?'':btn('前往开启 ›','permissions','','link')}</div>
+    <section class="card enter" style="--order:2;--tint:#fff2df;--accent:#945000"><div class="row">${tile('unlock')}<div class="grow"><h3 class="title">定时自动全解锁</h3><small>到点停止管控，收起悬浮时钟</small></div>${toggle('定时自动全解锁开关','schedule-toggle',state.on)}</div><div class="row"><div class="schedule-time mono grow">${state.time}<small>${state.on?(state.next?'次日自动全部解锁':'自动全部解锁'):'定时已关闭'}</small></div>${btn('改时间','schedule','','link')}</div></section>
+    <button class="card row squish enter" style="--order:3;text-align:left" data-action="page" data-value="categories">${tile('grid')}<span class="grow"><span class="title">一键分类速锁</span><br><small>视频、游戏、小说、社交</small></span><span class="pill">去设置 ›</span></button>
+    <section class="enter" style="--order:4"><div class="row section-head"><h3 class="title grow">今日自律战绩</h3><small>演示数据</small></div><div class="card row stats"><div><div class="stat mono">${managed.length}</div><small>已管控应用</small></div><div><div class="stat mono">${state.stats}</div><small>锁屏拦截次数</small></div></div></section>
+    <section class="enter" style="--order:5"><div class="row section-head"><h3 class="title grow">已管控应用</h3><span class="pill ${state.active?'ok':'warn'}">${state.active?'管控开启':'管控暂停'}</span></div><div class="card app-list">${managed.length?managed.map(app=>`<div class="row app-row">${badge(app)}${btn(app[1],'edit-app',app[0],'grow')}<small>${duration(state.selected.get(app[0]))}</small>${icon('next')}</div>`).join(''):'<p class="muted" style="padding:10px 0">还没有管控应用。</p>'}<div class="app-footer">${btn('＋ 添加其他应用','add-app','','link')}</div></div></section>
+  </div>`;
+}
+
+function categoriesView() {
+  return `<div class="content">${heading('分类速锁','示例已安装应用 · 点击卡片可逐个调整')}<div class="stack">${categories.map(([name,symbol,tint,accent,list],index)=>{
+    const count=list.filter(app=>state.selected.has(app[0])).length, full=count===list.length;
+    return `<article class="card cat enter" style="--order:${index+1};--tint:${tint};--accent:${accent}"><button class="row cat-body squish" data-action="category" data-value="${index}">${tile(symbol)}<span class="grow"><span class="title">${name}</span><br><small>${list.length} 个已安装 · ${count} 个已锁定</small></span>${icon('next')}</button><div class="row cat-foot"><div class="ticks grow" aria-hidden="true">${list.map((app,position)=>`<i class="${position<count?'on':''}"></i>`).join('')}</div><button class="pill squish ${full?'ok':''}" data-action="all-lock" data-value="${index}" aria-label="${name}：${full?'已全锁':'一键全锁'}" ${full?'disabled':''}>${full?'✓ 已全锁':'一键全锁'}</button></div></article>`;
+  }).join('')}</div></div>`;
+}
+
+const modeSwitch = () => `<div class="segments" aria-label="时钟状态">${Object.entries(modes).map(([key,[label]])=>`<button aria-pressed="${state.mode===key}" data-action="mode" data-value="${key}">${label}</button>`).join('')}</div>`;
+function islandView() {
+  return `<div class="content island-page">${heading('悬浮自律时钟','倒计时不挡内容，放手后自动贴边。')}${modeSwitch()}<div class="island-field enter" style="--order:1"><div>${icon('drag')}<div class="title">${state.active?'拖动上方的胶囊':'悬浮时钟已收起'}</div><small>${state.active?'也可以聚焦胶囊，用方向键移动':'开启全局管控后可再次显示'}</small></div></div>${state.active?'':btn('开启全局管控','active','','primary')}</div>`;
+}
+function placeIsland(island,x,y) {
+  x=Math.max(8,Math.min(x,screen.clientWidth-island.offsetWidth-8));
+  y=Math.max(7,Math.min(y,screen.clientHeight-island.offsetHeight-22));
+  island.dataset.x=x; island.dataset.y=y;
+  island.style.transform=`translate(${x}px,${y}px)`;
+}
+function renderIsland() {
+  let island=find('island');
+  if(state.page!=='island'||!state.active){island?.remove();return;}
+  const fresh=!island;
+  if(fresh){
+    island=document.createElement('div'); island.id='island'; island.tabIndex=0;
+    island.setAttribute('role','group'); island.setAttribute('aria-label','悬浮倒计时，方向键移动，回车切换状态');
+    screen.append(island);
+  }
+  island.className=`island ${state.mode}${fresh?' dragging':''}`;
+  island.innerHTML=`${icon(state.mode==='bonus'?'unlock':'clock')}<strong class="mono" id="island-time">${clock(remaining(state.islandEnd))}</strong><span>${modes[state.mode][0]}</span>`;
+  placeIsland(island,state.pos?.x??(screen.clientWidth-island.offsetWidth)/2,state.pos?.y??7);
+  if(fresh){void island.offsetWidth;island.classList.remove('dragging');}
+}
+const message = () => messages[[.25,.5,.75,.92].filter(threshold=>state.taps/state.target>=threshold).length];
+function lockView() {
+  const app=apps.find(entry=>entry[0]===state.lockApp)[1];
+  return `<div class="lock-page ${state.won?'won':''}">
+    <header class="enter"><div class="lock-mark">${icon(state.won?'unlock':'lock')}</div><h2>${state.won?'已放行 10 分钟':'已强制锁定'}</h2><p class="dark-note">${app} · ${state.won?'加时已经开始':'本次使用时间已到'}</p></header>
+    <div class="enter" style="--order:1"><div class="dial" id="dial"><svg viewBox="0 0 200 200" aria-hidden="true"><circle class="track" cx="100" cy="100" r="93"/><circle id="arc" class="arc" cx="100" cy="100" r="93" pathLength="100" style="stroke-dashoffset:${100-100*state.taps/state.target}"/></svg><div><p class="dark-note">${state.won?'加时倒计时':'冷却倒计时'}</p><div class="dial-time mono" id="lock-time">${clock(remaining(state.won?state.islandEnd:state.lockEnd))}</div></div></div></div>
+    ${state.on?`<p class="chip-dark enter" style="--order:2">将于 ${scheduleLabel()} 自动完全解锁</p>`:''}
+    ${state.won?btn('查看加时时钟','page','island','beg enter'): `<div class="beg-card enter" style="--order:3"><div class="beg-zone" id="beg-zone"><div class="beg-wrap" id="beg-wrap"><button class="beg squish" id="beg" data-action="beg">${message()}</button></div></div><p class="dark-note"><span class="mono" id="beg-count">${state.taps} / ${state.target}</span> 次 · 点满解放 10 分钟</p></div>`}
+    ${btn(state.won?'返回仪表盘':'算了，回去自律','page','home','lock-back enter')}
+  </div>`;
+}
+function controlView() {
+  const views={
+    home:`<h3>体验顺序</h3><p class="muted">先开启权限并设置解锁时间，再到分类页选择想要管控的应用。</p>${btn('设置解锁时间','schedule')}`,
+    categories:`<h3>速锁与微调</h3><p class="muted">先一键全锁，再打开分类取消任意应用并确认。返回首页可查看同步后的名单。</p>${btn('查看已管控名单','page','home')}`,
+    island:`<h3>悬浮状态</h3>${modeSwitch()}${btn('胶囊回到顶部','center')}`,
+    lock:`<h3>求饶动效</h3><label>预览应用<select class="field" id="lock-app">${apps.map(app=>`<option value="${app[0]}" ${state.lockApp===app[0]?'selected':''}>${app[1]}</option>`).join('')}</select></label><label>求饶目标<select class="field" id="target">${[100,25].map(target=>`<option value="${target}" ${target===state.target?'selected':''}>${target} 次 · ${target===100?'完整':'快速'}体验</option>`).join('')}</select></label>${btn('重新开始锁屏','restart')}<p class="muted">按下看挤压，松手看回弹。每 20 次按钮会蓄力闪躲。</p>`
+  };
+  return `<div class="box stack">${views[state.page]}</div><div class="box stack"><h3>模拟时间</h3><p class="muted">当前 <span class="mono" id="sim-time">${wall(now())}</span> · ${state.on?`${scheduleLabel()} 全解锁`:'未启用定时'}</p><button class="soft squish" data-action="fast" ${state.on?'':'disabled'}>快进到全解锁</button></div>`;
+}
+function render(animate=false) {
+  const focused=document.activeElement, scroll=pages.scrollTop;
+  const scope=[nav,pages,controls].find(element=>element.contains(focused));
+  screen.dataset.page=state.page;
+  screen.classList.toggle('dark',state.page==='lock');
+  nav.innerHTML=navItems.map(([page,label,symbol],index)=>`<button data-action="page" data-value="${page}" ${page===state.page?'aria-current="page"':''}>${icon(symbol)}${label}<span class="mono" aria-hidden="true">0${index+1}</span></button>`).join('');
+  pages.classList.toggle('animate',animate);
+  pages.innerHTML=({home:homeView,categories:categoriesView,island:islandView,lock:lockView})[state.page]();
+  pages.scrollTop=animate?0:scroll;
+  controls.innerHTML=controlView(); renderIsland(); tick();
+  if(scope&&focused.dataset.action){
+    const replacement=[...scope.querySelectorAll('[data-action]:not(:disabled)')].find(node=>node.dataset.action===focused.dataset.action&&node.dataset.value===focused.dataset.value);
+    if(replacement)replacement.focus({preventScroll:true}); else if(scope!==nav)pages.focus({preventScroll:true});
+  }
+}
+
+function openSheet(kind,value) {
+  sheetOrigin=document.activeElement;
+  draft={kind,value};
+  if(kind==='category'){
+    const list=categories[value][4];
+    draft.keys=new Set(list.map(app=>app[0]).filter(key=>state.selected.has(key)));
+    draft.limit=state.selected.get([...draft.keys][0])??900;
+  }
+  if(kind==='edit-app')draft.limit=state.selected.get(value);
+  paintSheet(); sheet.show();
+  for(const child of screen.children)if(child!==sheet&&child!==toast)child.inert=true;
+  sheet.querySelector('button').focus();
+}
+function closeSheet() {
+  if(!sheet.open)return;
+  sheet.close(); draft=null;
+  for(const child of screen.children)child.inert=false;
+  if(sheetOrigin?.isConnected)sheetOrigin.focus({preventScroll:true});
+  sheetOrigin=null;
+}
+function paintSheet() {
+  let title, body;
+  if(draft.kind==='permissions'){
+    const [name,detail]=permissions[state.ready];
+    title='一键权限向导';
+    body=`<p class="muted">第 ${state.ready+1} / ${permissions.length} 项 · 模拟设置页</p><div class="card row">${tile('shield')}<div><div class="title">${name}</div><small>${detail}</small></div></div>${btn(state.ready===permissions.length-1?'模拟开启并完成':'模拟开启并前往下一项','grant','','primary')}`;
+  }else if(draft.kind==='schedule'){
+    title='定时自动全解锁';
+    body=`<p class="muted">到点后停止管控，保留已设置的应用名单。若选择的时间已过去，将自动安排到次日。</p><label>解锁时间<input class="field mono" type="time" id="schedule-input" value="${state.time}" required></label><label class="row">安排到次日<input type="checkbox" id="schedule-next" ${state.next?'checked':''}></label><div class="row">${[['22:00','22:00'],['23:00','23:00'],['08:00','次日 08:00']].map(([time,label])=>btn(label,'preset',time,'soft preset')).join('')}</div>${btn('保存并开启','schedule-save','','primary')}`;
+  }else if(draft.kind==='category'){
+    const [name,,,,list]=categories[draft.value];
+    title=name;
+    body=`<div class="row"><span class="muted grow" id="draft-count">已勾选 ${draft.keys.size} 项</span>${btn('全选','draft-all')}${btn('全部取消','draft-none')}</div><div class="card app-list">${list.map(app=>`<label class="row app-row">${badge(app)}<span>${app[1]}</span><input type="checkbox" data-app="${app[0]}" ${draft.keys.has(app[0])?'checked':''}></label>`).join('')}</div><label>单次使用时长<select class="field" id="draft-limit">${options(draft.limit)}</select></label>${btn('确认同步','category-save','','primary')}`;
+  }else if(draft.kind==='edit-app'){
+    title=apps.find(app=>app[0]===draft.value)[1];
+    body=`<label>单次使用时长<select class="field" id="draft-limit">${options(draft.limit)}</select></label>${btn('保存时长','app-save','','primary')}${btn('取消管控','app-remove')}`;
+  }else{
+    title='添加其他应用';
+    body=otherApps.map(app=>`<div class="card row">${badge(app)}<span class="title grow">${app[1]}</span>${state.selected.has(app[0])?'<span class="pill ok">已添加</span>':btn('添加','app-add',app[0],'pill')}</div>`).join('');
+  }
+  sheet.innerHTML=`<div class="handle" aria-hidden="true"></div><header class="row sheet-head"><h2 id="sheet-title" class="grow">${title}</h2><button class="icon" data-action="close" aria-label="关闭面板">${icon('close')}</button></header><div class="stack">${body}</div>`;
+}
+function announce(text) {
+  clearTimeout(toastTimer); toast.textContent=text; toast.classList.add('on');
+  toastTimer=setTimeout(()=>toast.classList.remove('on'),2400);
+}
+function startLock() {
+  generation++; state.taps=0; state.won=false; state.lockEnd=Date.now()+720000; state.stats++;
+}
+function setMode(mode) {
+  state.mode=mode; state.islandEnd=Date.now()+modes[mode][1]*1000;
+}
+function go(page) {
+  if(state.page===page)return;
+  if(page==='lock')startLock();
+  if(page==='island'&&!state.islandEnd)setMode('normal');
+  state.page=page; render(true);
+}
+function tick() {
+  const time=now();
+  find('status-time').textContent=wall(time);
+  if(find('sim-time'))find('sim-time').textContent=wall(time);
+  if(state.on&&time>=state.due){
+    closeSheet(); generation++; state.on=false; state.active=false; state.won=false;
+    state.lockEnd=state.islandEnd=0;
+    if(state.page==='lock')state.page='home';
+    render(true); announce('定时已到，全部应用已解锁'); return;
+  }
+  if(state.page==='lock'){
+    const left=remaining(state.won?state.islandEnd:state.lockEnd);
+    if(!left){go('home');announce(state.won?'10 分钟加时已结束':'冷却结束，本次锁屏已解除');return;}
+    find('lock-time').textContent=clock(left);
+  }
+  if(find('island-time')){
+    const left=remaining(state.islandEnd);
+    find('island-time').textContent=clock(left);
+    find('island').style.setProperty('--remaining',left/modes[state.mode][1]);
+  }
+}
+function celebrate() {
+  state.won=true; state.active=true; setMode('bonus'); render(true);
+  if(!reduced.matches)for(let index=0;index<14;index++){
+    const angle=index*Math.PI/7, radius=index%2?112:132, spark=document.createElement('span');
+    spark.className='spark'; spark.setAttribute('aria-hidden','true');
+    spark.style.cssText=`--sx:${Math.cos(angle)*radius}px;--sy:${Math.sin(angle)*radius}px;--spark:${['#34c759','#ff9500','#8cc8ff'][index%3]}`;
+    spark.addEventListener('animationend',()=>spark.remove(),{once:true}); find('dial').append(spark);
+  }
+  announce('挑战完成，已开始加时 10 分钟');
+}
+function beg(event) {
+  if(state.taps>=state.target)return;
+  const button=find('beg'), zone=find('beg-zone'), wrap=find('beg-wrap'), dial=find('dial');
+  const count=++state.taps, finished=count===state.target, token=generation;
+  button.textContent=message(); find('beg-count').textContent=`${count} / ${state.target}`;
+  find('arc').style.strokeDashoffset=100-100*count/state.target;
+  if(!reduced.matches){
+    const rect=zone.getBoundingClientRect(), ripple=document.createElement('span');
+    ripple.className='rip'; ripple.setAttribute('aria-hidden','true');
+    ripple.style.left=`${event.detail?event.clientX-rect.left:rect.width/2}px`;
+    ripple.style.top=`${event.detail?event.clientY-rect.top:rect.height/2}px`;
+    ripple.addEventListener('animationend',()=>ripple.remove(),{once:true}); zone.append(ripple);
+    dial.classList.remove('bump'); void dial.offsetWidth; dial.classList.add('bump');
+  }
+  if(!reduced.matches)navigator.vibrate?.(12);
+  if(finished||count%20===0){
+    if(!reduced.matches)button.animate([{transform:'scale(1)'},{transform:'scale(.91,.87)'},{transform:'scale(1)'}],{duration:180,easing:'ease-in-out'});
+    if(finished)setTimeout(()=>{if(state.page==='lock'&&token===generation)celebrate();},reduced.matches?0:240);
+    else if(!reduced.matches){
+      const direction=(count/20)%2?1:-1;
+      setTimeout(()=>{wrap.style.transform=`translate(${direction*13}px,${direction*-6}px)`;},110);
+    }
+  }
+}
+
+document.addEventListener('click',event=>{
+  const button=event.target.closest('button[data-action]');
+  if(!button||button.disabled)return;
+  const {action,value}=button.dataset;
+  if(sheet.open&&!sheet.contains(button))closeSheet();
+  switch(action){
+    case 'page': go(value); break;
+    case 'active':
+      state.active=!state.active;
+      if(state.active&&state.page==='island'&&!remaining(state.islandEnd))setMode(state.mode);
+      render(); announce(state.active?'全局管控已开启':'全局管控已暂停'); break;
+    case 'schedule-toggle': state.on=!state.on; if(state.on)armSchedule(); render(); break;
+    case 'schedule': case 'permissions': case 'category': case 'edit-app': case 'add-app': openSheet(action,value); break;
+    case 'close': closeSheet(); break;
+    case 'grant':
+      state.ready++;
+      if(state.ready===permissions.length){closeSheet(); render(); announce('4 项权限全部就绪');}
+      else {paintSheet(); sheet.querySelector('[data-action=grant]').focus();}
+      break;
+    case 'preset': find('schedule-input').value=value; find('schedule-next').checked=value==='08:00'; break;
+    case 'schedule-save': {
+      const input=find('schedule-input');
+      if(!input.reportValidity())break;
+      state.on=true; state.time=input.value; state.next=find('schedule-next').checked;
+      armSchedule(); closeSheet(); render(); announce(`已设置 ${scheduleLabel()} 全部解锁`); break;
+    }
+    case 'fast': if(state.on){state.now=state.due; state.origin=Date.now(); tick();} break;
+    case 'all-lock':
+      categories[value][4].forEach(app=>{if(!state.selected.has(app[0]))state.selected.set(app[0],900);});
+      render(); announce(`${categories[value][0]}已一键全锁`); break;
+    case 'draft-all': case 'draft-none':
+      draft.keys=new Set(action==='draft-all'?categories[draft.value][4].map(app=>app[0]):[]);
+      sheet.querySelectorAll('[data-app]').forEach(input=>{input.checked=draft.keys.has(input.dataset.app);});
+      find('draft-count').textContent=`已勾选 ${draft.keys.size} 项`; break;
+    case 'category-save':
+      categories[draft.value][4].forEach(app=>draft.keys.has(app[0])?state.selected.set(app[0],draft.limit):state.selected.delete(app[0]));
+      closeSheet(); render(); announce('分类管控名单已同步'); break;
+    case 'app-save': state.selected.set(draft.value,draft.limit); closeSheet(); render(); announce('已保存时长'); break;
+    case 'app-remove': state.selected.delete(draft.value); closeSheet(); render(); announce('已取消该应用的管控'); break;
+    case 'app-add': state.selected.set(value,900); closeSheet(); render(); announce('应用已加入管控'); break;
+    case 'mode': setMode(value); render(); break;
+    case 'center': state.pos=null; renderIsland(); break;
+    case 'beg': beg(event); break;
+    case 'restart': startLock(); render(true); break;
+    case 'reset': generation++; state=initial(); armSchedule(); render(true); announce('已恢复初始演示'); break;
+  }
+});
+document.addEventListener('change',event=>{
+  const input=event.target;
+  if(input.id==='target'||input.id==='lock-app'){
+    if(input.id==='target')state.target=Number(input.value); else state.lockApp=input.value;
+    startLock(); render(true); find(input.id)?.focus({preventScroll:true});
+  }else if(draft&&input.id==='draft-limit')draft.limit=Number(input.value);
+  else if(draft&&input.dataset.app){
+    if(input.checked)draft.keys.add(input.dataset.app); else draft.keys.delete(input.dataset.app);
+    find('draft-count').textContent=`已勾选 ${draft.keys.size} 项`;
+  }
+});
+document.addEventListener('keydown',event=>{
+  if(sheet.open&&event.key==='Escape'){event.preventDefault(); closeSheet(); return;}
+  const island=event.target;
+  if(island.id!=='island')return;
+  const x=Number(island.dataset.x), y=Number(island.dataset.y);
+  if(event.key==='Enter'||event.key===' '){
+    event.preventDefault(); setMode(({normal:'warn',warn:'bonus',bonus:'normal'})[state.mode]); render(); return;
+  }
+  const moves={ArrowLeft:[8,y],ArrowRight:[screen.clientWidth,y],ArrowUp:[x,y-24],ArrowDown:[x,y+24]};
+  if(!moves[event.key])return;
+  event.preventDefault(); placeIsland(island,...moves[event.key]); state.pos={x:Number(island.dataset.x),y:Number(island.dataset.y)};
+});
+screen.addEventListener('pointerdown',event=>{
+  const island=event.target.closest('#island');
+  if(!island||!event.isPrimary||event.button!==0)return;
+  const rect=island.getBoundingClientRect(), parent=screen.getBoundingClientRect();
+  drag={island,id:event.pointerId,x:rect.left-parent.left,y:rect.top-parent.top,clientX:event.clientX,clientY:event.clientY,moved:false};
+  island.classList.add('dragging'); island.setPointerCapture(event.pointerId);
+});
+screen.addEventListener('pointermove',event=>{
+  if(!drag||drag.id!==event.pointerId)return;
+  const dx=event.clientX-drag.clientX, dy=event.clientY-drag.clientY;
+  if(!drag.moved&&Math.hypot(dx,dy)<3)return;
+  drag.moved=true; placeIsland(drag.island,drag.x+dx,drag.y+dy);
+});
+function finishDrag(event) {
+  if(!drag||drag.id!==event.pointerId)return;
+  const {island,moved}=drag; drag=null;
+  if(!island.isConnected)return;
+  island.classList.remove('dragging');
+  if(!moved)return;
+  const left=Number(island.dataset.x)+island.offsetWidth/2<screen.clientWidth/2;
+  placeIsland(island,left?8:screen.clientWidth,Number(island.dataset.y));
+  state.pos={x:Number(island.dataset.x),y:Number(island.dataset.y)};
+}
+screen.addEventListener('pointerup',finishDrag);
+screen.addEventListener('pointercancel',finishDrag);
+screen.addEventListener('lostpointercapture',finishDrag);
+window.addEventListener('resize',()=>{if(!drag)renderIsland();});
+armSchedule(); render(true); setInterval(tick,250);
+</script>
+</body>
+</html>

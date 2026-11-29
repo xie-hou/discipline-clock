@@ -2,12 +2,11 @@ package com.discipline.clock.service
 
 import android.accessibilityservice.AccessibilityService
 import android.view.accessibility.AccessibilityEvent
-import com.discipline.clock.data.RuleStorage
 
 class FocusAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
-        RuleStorage.init(applicationContext)
+        FocusTimerEngine.checkAutoUnlock(applicationContext)
         MonitorForegroundService.start(applicationContext)
     }
 
@@ -17,7 +16,6 @@ class FocusAccessibilityService : AccessibilityService() {
         ) return
 
         val packageName = event.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return
-        if (packageName == FocusTimerEngine.SYSTEM_UI_PACKAGE) return
         FocusTimerEngine.onForegroundPackageChanged(applicationContext, packageName)
     }
 

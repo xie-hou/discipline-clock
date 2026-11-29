@@ -20,7 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 object FocusTimerEngine {
-    internal const val SYSTEM_UI_PACKAGE = "com.android.systemui"
+    private const val SYSTEM_UI_PACKAGE = "com.android.systemui"
     private const val LOCK_ACTIVITY = "com.discipline.clock.lock.LockActivity"
     private const val TAG = "FocusTimerEngine"
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -31,12 +31,12 @@ object FocusTimerEngine {
     fun onForegroundPackageChanged(context: Context, packageName: String) {
         val appContext = context.applicationContext
         onMain {
-            RuleStorage.init(appContext)
-            if (isIgnoredPackage(appContext, packageName)) return@onMain
+            if (checkAutoUnlock(appContext)) return@onMain
             if (!RuleStorage.masterEnabled.value) {
                 clearSession()
                 return@onMain
             }
+            if (isIgnoredPackage(appContext, packageName)) return@onMain
             val rule = RuleStorage.getRule(packageName)
             if (rule == null) {
                 clearSession()
@@ -69,6 +69,12 @@ object FocusTimerEngine {
 
     fun stopAll() = onMain { clearSession() }
 
+    internal fun checkAutoUnlock(context: Context): Boolean {
+        if (!RuleStorage.checkAndApplyAutoUnlock(context)) return false
+        clearSession()
+        return true
+    }
+
     private fun isIgnoredPackage(context: Context, packageName: String): Boolean {
         if (packageName.isBlank() || packageName == context.packageName ||
             packageName == SYSTEM_UI_PACKAGE
@@ -83,6 +89,7 @@ object FocusTimerEngine {
         timerJob = scope.launch {
             var state = initial
             while (true) {
+                if (checkAutoUnlock(context)) return@launch
                 val rule = RuleStorage.getRule(packageName)
                 if (!RuleStorage.masterEnabled.value || rule == null) {
                     clearSession()
@@ -109,6 +116,7 @@ object FocusTimerEngine {
     }
 
     private fun lock(context: Context, rule: AppRule, cooldownEnd: Long, previous: ActiveSessionState) {
+        if (checkAutoUnlock(context)) return
         FloatingClockOverlay.hide()
         val remainingMs = (cooldownEnd - System.currentTimeMillis()).coerceAtLeast(0L)
         RuleStorage.updateActiveSession(previous.copy(

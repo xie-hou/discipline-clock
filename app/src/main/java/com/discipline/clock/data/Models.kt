@@ -1,6 +1,32 @@
 package com.discipline.clock.data
 
 /**
+ * 面向中国用户的热门应用分类
+ */
+enum class AppCategory(val displayName: String, val subtitle: String) {
+    VIDEO("视频与短视频", "抖音、B站、快手、小红书、爱奇艺等"),
+    GAME("手机游戏", "自动识别本机所有游戏及主流大作"),
+    NOVEL("小说与漫画", "番茄、起点、七猫、微信读书、快看等"),
+    SOCIAL("社交与社区", "微博、知乎、贴吧、豆瓣、虎扑等"),
+    OTHER("其他应用", "手机上已安装的其他应用")
+}
+
+/**
+ * 定时自动完全解锁配置：到达设定时间后自动关闭全局管控并清除所有锁定
+ */
+data class AutoUnlockSchedule(
+    val enabled: Boolean = false,
+    /** 目标解锁小时 (0..23)，例如 22 表示 22:00 */
+    val hour: Int = 22,
+    /** 目标解锁分钟 (0..59) */
+    val minute: Int = 30,
+    /** 目标解锁的绝对时间戳（毫秒），用于精准判断跨午夜 */
+    val targetEpochMs: Long = 0L
+) {
+    fun formattedTime(): String = String.format("%02d:%02d", hour, minute)
+}
+
+/**
  * 单个受控应用的自律规则配置
  */
 data class AppRule(
@@ -17,7 +43,9 @@ data class AppRule(
     /** 是否启用当天越求越难（每次求饶后目标次数递增） */
     val escalateBegTaps: Boolean = true,
     /** 规则开关 */
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    /** 所属分类（便于一键分类开关/管理） */
+    val category: AppCategory = AppCategory.OTHER
 )
 
 /**
