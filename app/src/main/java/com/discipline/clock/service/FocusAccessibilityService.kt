@@ -37,6 +37,8 @@ class FocusAccessibilityService : AccessibilityService() {
         FocusTimerEngine.onForegroundPackageChanged(applicationContext, packageName)
     }
 
+    fun kickToHome(): Boolean = performGlobalAction(GLOBAL_ACTION_HOME)
+
     internal fun activeWindowPackage(): String? =
         rootInActiveWindow?.packageName?.toString()?.takeIf { it.isNotBlank() }
 

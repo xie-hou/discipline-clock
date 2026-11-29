@@ -286,7 +286,7 @@ fun MainScreen(
     val toggleApp: (InstalledAppInfo) -> Unit = { app ->
         val current = RuleStorage.rules.value.firstOrNull { it.packageName == app.packageName }
         val enabling = current?.enabled != true
-        RuleStorage.upsertRule(context, (current ?: app.defaultRule()).copy(enabled = enabling))
+        RuleStorage.upsertRule(context, (current ?: app.defaultRule()).copy(enabled = enabling, singleSessionLimitSeconds = if (enabling) 0 else current?.singleSessionLimitSeconds ?: 0))
         if (enabling) {
             warnIfAccessibilityMissing()
             if (cheatDay || !masterEnabled) notify(inactiveRuleNotice(cheatDay))
@@ -298,7 +298,7 @@ fun MainScreen(
         if (installed.isEmpty()) return@toggle
         val current = RuleStorage.rules.value.associateBy { it.packageName }
         val allEnabled = installed.all { current[it.packageName]?.enabled == true }
-        syncCategory(context, category, installed, if (allEnabled) emptyList() else installed, null)
+        syncCategory(context, category, installed, if (allEnabled) emptyList() else installed, if (allEnabled) null else 0)
         if (!allEnabled) warnIfAccessibilityMissing()
         val notice = if (allEnabled) "已取消该分类管控" else "已开启 ${installed.size} 个应用的管控规则"
         notify(if (!allEnabled && (!masterEnabled || cheatDay)) "$notice；${inactiveRuleNotice(cheatDay)}" else notice)
@@ -384,7 +384,7 @@ fun MainScreen(
                                 QuickCategoryStrip(byCategory, enabledPackages, scan?.isSuccess == true, { categorySheet = it }, toggleCategory)
                             }
                             item("filters") {
-                                SectionHeading("应用时长排行榜", "点应用编辑规则，点锁定开启单次时长限制")
+                                SectionHeading("应用时长排行榜", "点锁定立即阻断；点应用可改为单次限时")
                                 RankingSelector(ranking) { ranking = it }
                                 OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), singleLine = true,
                                     shape = RoundedCornerShape(20.dp), label = { Text("搜索应用或包名") })
@@ -489,7 +489,7 @@ fun MainScreen(
     }
 }
 
-private fun InstalledAppInfo.defaultRule() = AppRule(packageName, appName, category = category)
+private fun InstalledAppInfo.defaultRule() = AppRule(packageName, appName, singleSessionLimitSeconds = 0, category = category)
 
 private fun inactiveRuleNotice(cheatDay: Boolean) = if (cheatDay) "放纵日生效中，规则已保存" else "规则已保存，打开「设置」中的全局管控后生效"
 
@@ -827,6 +827,12 @@ private fun UsageRow(
         Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
             .clickable(onClickLabel = "编辑${app.appName}规则", onClick = onEdit),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (enabled) {
+                val rule = RuleStorage.getRule(app.packageName)
+                Text(if (rule?.singleSessionLimitSeconds == 0) "立即阻断（点开即锁）"
+                    else "单次限时 ${durationLabel(rule?.singleSessionLimitSeconds ?: 0)}",
+                    fontSize = 10.sp, color = Color(0xFF50584D))
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(app.appName, Modifier.weight(1f), fontSize = 11.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1114,7 +1120,7 @@ private fun CategorySheet(
                         }
                         SecondaryText(when {
                             visibleSelection == 0 -> "确认后移除此分类中已安装应用的规则。"
-                            duration == null -> "新规则默认 15 分钟，已有规则保留原时长。"
+                            duration == null -> "新规则立即阻断（点开即锁），已有规则保留原时长。"
                             else -> "所选时长会应用到所有已勾选的应用。"
                         })
                         PrimaryCapsule("应用勾选", { onConfirm(apps.filter { it.packageName in selected }, duration) },
@@ -1133,7 +1139,7 @@ private fun syncCategory(
     selected: List<InstalledAppInfo>,
     duration: Int?
 ) {
-    RuleStorage.syncCategoryApps(context, category, selected, apps.map { it.packageName }.toSet(), duration ?: 900)
+    RuleStorage.syncCategoryApps(context, category, selected, apps.map { it.packageName }.toSet(), duration ?: 0)
     if (duration != null) {
         selected.forEach { app ->
             RuleStorage.getRule(app.packageName)?.takeIf { it.singleSessionLimitSeconds != duration }?.let { rule ->
@@ -1259,6 +1265,7 @@ private fun RuleEditorDialog(
                     Text("启用管控规则", Modifier.weight(1f))
                     DashboardSwitch(rule.enabled, { draft = rule.copy(enabled = it) }, "启用管控规则")
                 }
+                SecondaryText(if (rule.singleSessionLimitSeconds == 0) "立即阻断（点开即锁）" else "单次限时 ${durationLabel(rule.singleSessionLimitSeconds)}")
                 RuleStepper("单次允许时长", rule.singleSessionLimitSeconds, 0, 3_600, 15,
                     SessionPresets.map { it.first }, ::durationLabel, presetLabels = SessionPresets.toMap()
                 ) { draft = rule.copy(singleSessionLimitSeconds = it) }
@@ -1324,7 +1331,7 @@ private fun RuleStepper(
     }
 }
 
-private val SessionPresets = listOf(0 to "立即锁死（0秒）", 15 to "15秒测试", 900 to "15分钟", 1800 to "30分钟")
+private val SessionPresets = listOf(0 to "立即阻断（点开即锁）", 15 to "15秒测试", 900 to "15分钟", 1800 to "30分钟")
 
 private fun durationLabel(seconds: Int): String = when {
     seconds < 60 -> "${seconds}秒"

@@ -5,6 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import android.os.PowerManager
+import kotlinx.coroutines.Job
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -35,6 +39,38 @@ class MonitorForegroundService : Service() {
         )
     }
 
+    private var monitoringJob: Job? = null
+    private var screenOff = false
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    screenOff = true
+                    monitoringJob?.cancel()
+                    monitoringJob = null
+                    FocusTimerEngine.onScreenOff()
+                }
+                Intent.ACTION_SCREEN_ON -> {
+                    screenOff = false
+                    FocusTimerEngine.onScreenOn(applicationContext)
+                    observeMonitoringState()
+                }
+            }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+        }
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        else registerReceiver(screenReceiver, filter)
+        screenOff = getSystemService(PowerManager::class.java)?.isInteractive == false
+        if (screenOff) FocusTimerEngine.onScreenOff()
+    }
+
     private var notificationState: NotificationState? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -56,7 +92,9 @@ class MonitorForegroundService : Service() {
     }
 
     private fun observeMonitoringState() {
-        scope.launch {
+        if (screenOff) return
+        monitoringJob?.cancel()
+        monitoringJob = scope.launch {
             combine(
                 RuleStorage.masterEnabled, RuleStorage.autoUnlockSchedule, RuleStorage.cheatDayConfig
             ) { _, _, _ -> Unit }.collectLatest {
@@ -111,6 +149,7 @@ class MonitorForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        unregisterReceiver(screenReceiver)
         scope.cancel()
         FocusTimerEngine.stopAll()
         stopForeground(STOP_FOREGROUND_REMOVE)

@@ -116,6 +116,8 @@ import kotlin.random.Random
 
 class LockActivity : ComponentActivity() {
     companion object {
+        var isVisible = false
+            private set
         const val EXTRA_IS_PREVIEW = "extra_is_preview"
         private const val PREVIEW_COOLDOWN_MS = 120_000L
         private const val STATE_PREVIEW_END_MS = "preview_end_ms"
@@ -183,7 +185,14 @@ class LockActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        isVisible = true
+        com.discipline.clock.service.LockFallbackOverlay.hide()
         refreshLock()
+    }
+
+    override fun onPause() {
+        isVisible = false
+        super.onPause()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

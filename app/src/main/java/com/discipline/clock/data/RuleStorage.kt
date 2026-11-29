@@ -360,7 +360,7 @@ object RuleStorage {
         category: AppCategory,
         selectedApps: List<InstalledAppInfo>,
         allCategoryPackageNames: Set<String>,
-        singleSessionLimitSeconds: Int = 900,
+        singleSessionLimitSeconds: Int = 0,
         cooldownSeconds: Int = 600,
         begTapTarget: Int = 50,
         begBonusSeconds: Int = 600,
