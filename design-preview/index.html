@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>分寸 · 自律时钟 v0.4</title>
+<title>分寸 · 专注时钟 v0.5</title>
 <style>
 :root{font-family:system-ui,"PingFang SC","Microsoft YaHei",sans-serif;color:#222622;background:#edf0ea;--muted:#62695e;--orange:#e85629;--spring:linear(0,.25,.66,.94,1.075,1.095,1.05,1.01,.989,1);font-synthesis:none}
 *{box-sizing:border-box}body,h1,h2,h3,p{margin:0}button,input{font:inherit}button{border:0;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}button:disabled{cursor:default;opacity:.6}:focus-visible{outline:2px solid #b55328;outline-offset:3px}a{color:inherit}[hidden]{display:none!important}svg{display:block}.ico{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;flex:none}.mono{font-family:Consolas,"SFMono-Regular",monospace;font-variant-numeric:tabular-nums}.muted{color:var(--muted)}
@@ -83,13 +83,17 @@
    .theater[data-demo="lock"]::before,.theater[data-demo="lock"]::after{background-size:108% 105%;animation:aurora-drift 4.4s ease-in-out infinite alternate}
    @keyframes aurora-drift{to{background-position:100% 100%}}
  }
+/* v0.5.0: BrandHeader, HomeQuickLocks, QuickCategoryStrip and FloatingTabs. */
+.page{padding-inline:14px}.apphead>div{flex:1;min-width:0}.apphead h2{font-size:22px;line-height:26px;letter-spacing:-1.1px;font-weight:700}.apphead p{margin-top:0}.guard{max-width:166px;flex:none;border-radius:999px;background:#ffffffab}.light{animation:breathe 2.7s ease-in-out infinite}@keyframes breathe{0%,100%{box-shadow:0 0 0 1px #4da65d33}50%{box-shadow:0 0 0 4px #4da65d33}}
+.home-lock{color:var(--category-ink);font-weight:700}.categories{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.category{border-radius:20px;padding:10px;text-align:left;display:grid;gap:8px}.category-heading{display:flex;align-items:center;gap:7px}.category-glyph{width:34px;height:34px;display:grid;place-items:center;border-radius:11px;background:#ffffff9e;color:var(--category-ink);flex:none}.category-glyph .ico{width:19px;height:19px;margin:0}.category-heading strong{font-size:15px;color:var(--category-ink);font-weight:700}.category small{margin:0;color:var(--muted);font-size:10px}.category-actions{display:flex;gap:4px}.category-actions button,.category-actions button.manage{flex:1;min-width:0;min-height:35px;margin:0;padding:5px 4px;border:0;border-radius:999px;background:#ffffffa6;color:var(--accent);font-size:11px;font-weight:700}.category-actions button[aria-pressed="true"]{background:#293529;color:#fff}
+.dock{gap:0;background:linear-gradient(#ffffffd6,#f6f6f9b8);border-color:#ffffffe0;backdrop-filter:blur(18px)}.phone[data-warm="true"] .dock{background:linear-gradient(#ffffffd6,#fdf8f0b8)}.tab{gap:0;border-radius:999px;font-weight:700;padding:6px 0}@media(prefers-reduced-motion:reduce){.light{animation:none}}
 </style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></symbol>
-  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="m13 2-8 12h6l-1 8 9-12h-7z"/></symbol>
-  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-6 0v6"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M11 21h-1l1-7H7.5c-.88 0-.33-.75-.31-.78L12 5h1l-1 7h3.5c.4 0 .62.19.4.66z"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></symbol>
   <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></symbol>
   <symbol id="i-island" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="10" rx="5"/><path d="M7 12h2m4 0h4"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></symbol>
@@ -101,10 +105,10 @@
   <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
   <symbol id="i-status" viewBox="0 0 48 18"><path d="M2 13v-2m4 2V9m4 4V6m4 7V4m5 4q4-4 8 0m-6 2q2-2 4 0m-2 3h.1"/><rect x="31" y="5" width="13" height="8" rx="2"/><path d="M46 8v2"/><rect x="33" y="7" width="8" height="4" rx=".8" fill="currentColor" stroke="none"/></symbol>
 </svg>
-<header class="mast"><div class="brand"><span class="mark"><svg viewBox="0 0 108 108" aria-hidden="true"><defs><linearGradient id="brand-space" x2="100%" y2="100%"><stop stop-color="#1e2028"/><stop offset="1" stop-color="#0c0d11"/></linearGradient></defs><rect width="108" height="108" rx="27" fill="url(#brand-space)"/><circle cx="54" cy="54" r="32" fill="#181a20" stroke="#3a3d47" stroke-width="1.5"/><circle cx="54" cy="54" r="26" fill="none" stroke="#2a2d36" stroke-width="4.5"/><g fill="none" stroke-linecap="round"><path d="M54 28A26 26 0 1 1 28 54" stroke="#ff9500" stroke-width="4.5"/><path d="M54 21.5v3m32.5 29.5h-3M54 86.5v-3M21.5 54h3" stroke="#e5e5ea" stroke-width="2"/><path d="m54 54-10-10" stroke="#fff" stroke-width="3.6"/><path d="m54 54 13-12" stroke="#ff9500" stroke-width="2.6"/></g><circle cx="54" cy="54" r="3.5" fill="#fff"/><circle cx="54" cy="54" r="1.8" fill="#ff9500"/></svg></span>分寸 <span class="muted">/ 自律时钟</span></div><span class="mono">交互样机 &nbsp; v0.4</span></header>
+<header class="mast"><div class="brand"><span class="mark"><svg viewBox="0 0 108 108" aria-hidden="true"><defs><linearGradient id="brand-space" x2="100%" y2="100%"><stop stop-color="#1e2028"/><stop offset="1" stop-color="#0c0d11"/></linearGradient></defs><rect width="108" height="108" rx="27" fill="url(#brand-space)"/><circle cx="54" cy="54" r="32" fill="#181a20" stroke="#3a3d47" stroke-width="1.5"/><circle cx="54" cy="54" r="26" fill="none" stroke="#2a2d36" stroke-width="4.5"/><g fill="none" stroke-linecap="round"><path d="M54 28A26 26 0 1 1 28 54" stroke="#ff9500" stroke-width="4.5"/><path d="M54 21.5v3m32.5 29.5h-3M54 86.5v-3M21.5 54h3" stroke="#e5e5ea" stroke-width="2"/><path d="m54 54-10-10" stroke="#fff" stroke-width="3.6"/><path d="m54 54 13-12" stroke="#ff9500" stroke-width="2.6"/></g><circle cx="54" cy="54" r="3.5" fill="#fff"/><circle cx="54" cy="54" r="1.8" fill="#ff9500"/></svg></span>分寸 <span class="muted">/ 专注时钟</span></div><span class="mono">交互样机 &nbsp; 05</span></header>
 <main class="desk">
   <aside class="left">
-    <p class="index">分寸设计手记 / 04</p>
+    <p class="index">分寸设计手记 / 05</p>
     <h1>把时间<br><span>拨回来。</span></h1>
     <p class="intro">不是每一秒都要用来努力。只是别让下一条视频替你决定。</p>
     <div class="instrument"><svg viewBox="0 0 56 42" fill="none" stroke="currentColor" aria-hidden="true"><path d="M1 33h54M5 7v29m10-21v21m10-26v26m10-21v21m10-26v26m10-21v21" opacity=".5"/><path d="m5 31 19-11 10 2 18-16" stroke="#af4e2b" stroke-width="1.4"/><circle cx="52" cy="6" r="2" fill="#af4e2b" stroke="none"/></svg><div><strong>橙色是秒针，不是警报。</strong><p>模拟表盘 / 跟随本机时间</p></div></div>
@@ -133,7 +137,7 @@ const icon = name => `<svg class="ico" aria-hidden="true"><use href="#i-${name}"
 const button = (label,action,value='',style='soft',attributes='') => `<button type="button" class="${style}" data-action="${action}" data-value="${value}" ${attributes}>${label}</button>`;
 const closeButton = action => button(icon('close'),action,'','close','aria-label="关闭"');
 const tabs = [['home','表盘','clock'],['rank','速锁','bolt'],['settings','设置','settings']];
-const categories = [['视频','video','#e8ede1'],['游戏','game','#ece8f4'],['小说','book','#f6e9d8'],['社交','chat','#e3eeed']];
+const categories = [['视频','video','#f9e6de','#a3422b'],['游戏','game','#ece8f4','#55458b'],['小说','book','#e2f0e8','#286b50'],['社交','chat','#e2eff7','#326384']];
 const apps = [
   ['douyin','抖音','♪','#30332f',0,102,1590,'com.ss.android.ugc.aweme'],['bili','哔哩哔哩','哔','#a64866',0,48,1110,'tv.danmaku.bili'],['kuaishou','快手','快','#a54a2b',0,21,454,'com.smile.gifmaker'],['iqiyi','爱奇艺','爱','#337247',0,10,225,'com.qiyi.video'],
   ['honor','王者荣耀','王','#865438',1,28,1260,'com.tencent.tmgp.sgame'],['peace','和平精英','和','#516342',1,17,445,'com.tencent.tmgp.pubgmhd'],['genshin','原神','原','#465b86',1,12,310,'com.miHoYo.Yuanshen'],
@@ -196,7 +200,7 @@ function rankRows(entries,period,maximum) {
 }
 
 function buildHome() {
-  get('panel-home').innerHTML = `<header class="apphead"><div><h2>分寸时钟</h2><p id="home-date">本地时间</p></div><span class="guard" id="guard"><i class="light" aria-hidden="true"></i><span id="guard-text"></span></span></header>
+  get('panel-home').innerHTML = `<header class="apphead"><div><h2>分寸 · 专注时钟</h2><p id="home-date">本地时间</p></div><button type="button" class="guard" id="guard" data-action="guard-status"><i class="light" aria-hidden="true"></i><span id="guard-text"></span></button></header>
   <div class="hero"><div class="hero-label"><b>精密自律表盘</b><span class="mono">LOCAL / 24H</span></div><button class="dial-button" id="dial-button" data-action="quip" aria-label="按压表盘，听一句时钟的吐槽">${dial()}</button><div class="dial-phrases" aria-live="polite"><strong id="personality"></strong><p id="quip"></p></div><div class="hero-legend"><span><i class="legend-dot" aria-hidden="true"></i>今日屏幕消耗</span><span id="energy-label" class="mono"></span></div></div>
   <div class="quick">${button(`${icon('sun')}<span>今天放纵</span>`,'warm','','',pressed(false))}${button(`${icon('clock')}<span>定时全解锁</span>`,'schedule','','',pressed(false))}</div>
   <section class="card"><div class="card-title"><h3>今日时间刺客</h3><span class="tag" id="top-source"></span></div><div id="top-list"></div></section>`;
@@ -208,9 +212,10 @@ function buildRank() {
 }
 
 function paintCategories() {
-  get('categories').innerHTML = categories.map(([label,symbol,color],index)=>{
+  get('categories').innerHTML = categories.map(([label,symbol,color,ink],index)=>{
     const members = apps.filter(app=>app.group===index), count = members.filter(app=>state.locked.has(app.id)).length;
-    return `<div class="category" style="--category:${color}">${button(`${icon(symbol)}${label}`,'all',index,'',`${pressed(count===members.length)} aria-label="${count===members.length?'解锁全部':'锁定全部'}${label}应用"`)}${button(`${count}/${members.length} 管理`,'category',index,'',`aria-label="管理${label}分类"`)}</div>`;
+    const allEnabled = members.length>0 && count===members.length;
+    return `<div class="category" style="--category:${color};--category-ink:${ink}"><div class="category-heading"><span class="category-glyph">${icon(symbol)}</span><div><strong>${label}</strong><small>已锁 ${count}/${members.length}</small></div></div><div class="category-actions">${button('管理 ›','category',index,'manage',`aria-label="管理${label}分类"`)}${button(allEnabled?'全解锁':'全锁','all',index,'',`${pressed(allEnabled)} aria-label="${allEnabled?'解锁全部':'锁定全部'}${label}应用"`)}</div></div>`;
   }).join('');
 }
 
@@ -235,7 +240,7 @@ function buildSettings() {
   <section class="card"><h3>守护与自动全解锁</h3><div class="setting-row"><span>后台守护（模拟）</span>${switchFor('后台守护','guard',true)}</div><div class="setting-row"><span id="schedule-status"></span>${button('设定时间','schedule')}</div></section>
   <section class="card"><h3>一键权限向导</h3><p class="setting-copy" id="permission-status"></p><div class="actions">${button('开始向导','permissions')}${button('导入时长 JSON','import')}${button('恢复样例','sample')}</div></section>
   <section class="card"><h3>交互试玩</h3><p class="setting-copy">从灵动岛的倒计时，走到锁屏上的那句「再刷一会儿」。</p><div class="actions">${button('灵动岛时钟','demo','island')}${button('强制锁屏','demo','lock')}</div></section>
-  <section class="card"><div class="setting-row"><div><h3>关于分寸</h3><p class="setting-copy mono">v0.3.0</p></div><a href="https://github.com/xie-hou/discipline-clock/releases/latest" rel="noopener noreferrer" target="_blank">去 GitHub 检查更新 ↗</a></div></section>`;
+  <section class="card"><div class="setting-row"><div><h3>关于分寸</h3><p class="setting-copy mono">v0.5.0</p></div><a href="https://github.com/xie-hou/discipline-clock/releases/latest" rel="noopener noreferrer" target="_blank">去 GitHub 检查更新 ↗</a></div></section>`;
 }
 
 function buildLab() {
@@ -259,7 +264,7 @@ function paintHome(date=new Date()) {
   const warm = isWarm(date), active = state.enabled;
   phone.dataset.warm = warm;
   get('guard').dataset.state = warm ? 'warm' : active ? 'on' : 'pause';
-  setText(get('guard-text'),warm ? '放纵日免打扰' : active ? '后台守护运行中 · 可切后台' : '后台守护已暂停');
+  setText(get('guard-text'),warm ? '放纵日免打扰' : active ? '后台守护运行中' : '后台守护已暂停');
   const [title,copy] = personality(date);
   setText(get('personality'),title);
   setText(get('quip'),copy);
@@ -758,8 +763,8 @@ function upgradePreview(){
   function choose(i){selected=Math.max(0,Math.min(names.length-1,i));save('face',selected);get('face-track').style.setProperty('--face-index',selected);[...get('face-track').children].forEach((c,i)=>{c.inert=i!==selected;c.setAttribute('aria-hidden',i!==selected);});dots.querySelectorAll('button').forEach((c,i)=>c.setAttribute('aria-current',i===selected));get('face-name').textContent=names[selected];}
   choose(Number.isInteger(selected)?selected:0);
   const soundButton=label.querySelector('button');function paintSound(){soundButton.textContent=sound?'声音 开':'声音 关';soundButton.setAttribute('aria-pressed',sound);soundButton.setAttribute('aria-label',sound?'关闭机械音效':'开启机械音效');}paintSound();
-  const locks=document.createElement('section');locks.className='home-locks';locks.innerHTML='<h3>首页一键速锁</h3><div class="home-lock-buttons">'+categories.map(([n,i,c],x)=>button(icon(i)+'<span>锁'+n+'</span>','home-lock',x,'home-lock','style="--category:'+c+'"')).join('')+'</div>';hero.after(locks);
-  function syncLocks(){locks.querySelectorAll('button').forEach((c,i)=>{const members=apps.filter(a=>a.group===i),on=members.every(a=>state.locked.has(a.id));c.setAttribute('aria-pressed',on);c.querySelector('span').textContent=(on?'解锁':'锁')+categories[i][0];c.setAttribute('aria-label',(on?'解锁全部':'锁定全部')+categories[i][0]+'应用');});get('categories').querySelectorAll('[data-action=category]').forEach(c=>{c.classList.add('manage');c.textContent='管理 ›';});get('categories').querySelectorAll('[data-action=all]').forEach((c,i)=>{const on=c.getAttribute('aria-pressed')==='true';c.innerHTML=icon(categories[i][1])+categories[i][0]+'<span class="all-label">'+(on?'全解锁':'一键全锁')+'</span>';});}
+  const locks=document.createElement('section');locks.className='home-locks';locks.innerHTML='<h3>首页一键速锁</h3><div class="home-lock-buttons">'+categories.map(([n,i,c,ink],x)=>button(icon(i)+'<span>锁'+n+'</span>','home-lock',x,'home-lock','style="--category:'+c+';--category-ink:'+ink+'"')).join('')+'</div>';hero.after(locks);
+  function syncLocks(){locks.querySelectorAll('button').forEach((c,i)=>{const members=apps.filter(a=>a.group===i),on=members.every(a=>state.locked.has(a.id));c.setAttribute('aria-pressed',on);c.querySelector('span').textContent=(on?'解锁':'锁')+categories[i][0];c.setAttribute('aria-label',(on?'解锁全部':'锁定全部')+categories[i][0]+'应用');});}
   const originalLocks=paintLocks;paintLocks=()=>{originalLocks();syncLocks();};syncLocks();
   const field=get('face-window');let swipe;
   field.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();choose(selected+(e.key==='ArrowRight'?1:-1));clickSound();field.focus({preventScroll:true});}});
@@ -805,7 +810,7 @@ function upgradePreview(){
   const originalOpen=openSheet;openSheet=(kind,value,origin)=>{originalOpen(kind,value,origin);sheet.dataset.kind=kind;if(kind!=='schedule')return;const input=get('schedule-time');input.type='hidden';input.className='';const caption=sheet.querySelector('label');if(caption)caption.remove();const holder=document.createElement('div');holder.innerHTML='<div class="wheel-labels"><span>小时</span><span></span><span>分钟</span></div><div class="wheel-picker">'+wheel('hours',24)+'<span class="wheel-separator">:</span>'+wheel('minutes',60)+'</div><div class="wheel-presets">'+['22:00','23:00','08:00'].map(t=>button(t,'time-preset',t)).join('')+'</div>';input.after(holder);sheet.querySelector('.close').focus({preventScroll:true});
     holder.querySelectorAll('.wheel').forEach(w=>{let drag;w.addEventListener('scroll',()=>wheelChange(w),{passive:true});w.addEventListener('keydown',e=>{let n=Number(w.getAttribute('aria-valuenow'));if(e.key==='ArrowDown')n++;else if(e.key==='ArrowUp')n--;else if(e.key==='Home')n=0;else if(e.key==='End')n=w.children.length-1;else return;e.preventDefault();w.scrollTo({top:Math.max(0,Math.min(w.children.length-1,n))*32,behavior:reduced.matches?'instant':'smooth'});});w.addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse'||e.button!==0)return;drag={y:e.clientY,top:w.scrollTop,moved:false};w.setPointerCapture(e.pointerId);w.classList.add('grabbing');});w.addEventListener('pointermove',e=>{if(!drag)return;if(Math.abs(e.clientY-drag.y)>3)drag.moved=true;w.scrollTop=drag.top+drag.y-e.clientY;});function end(e){if(!drag)return;let n=drag.moved?Math.round(w.scrollTop/32):Math.round((e.clientY-w.getBoundingClientRect().top+w.scrollTop-80)/32);drag=null;w.classList.remove('grabbing');w.scrollTo({top:Math.max(0,Math.min(w.children.length-1,n))*32,behavior:reduced.matches?'instant':'smooth'});}w.addEventListener('pointerup',end);w.addEventListener('pointercancel',end);});moveWheels(state.scheduleInput,false);
   };
-  document.addEventListener('click',e=>{const c=e.target.closest('button[data-action]');if(!c||c.disabled)return;const a=c.dataset.action,v=c.dataset.value;if(a==='sound'){sound=!sound;save('sound',sound);paintSound();return;}if(a==='face')choose(Number(v));if(a==='face-quote'){quoteIndex=(quoteIndex+1)%quotes.length;paintQuote();if(!reduced.matches)quote.animate([{opacity:.15,transform:'translateY(3px)'},{opacity:1,transform:'none'}],{duration:280});}if(a==='home-lock'){const members=apps.filter(x=>x.group===Number(v)),on=!members.every(x=>state.locked.has(x.id));members.forEach(x=>setLocked(x,on));paintLocks();announce(categories[v][0]+' · '+(on?'全部锁定':'全部解锁'));}if(a==='time-preset')moveWheels(v,true);if(a!=='face-quote')clickSound();});
+  document.addEventListener('click',e=>{const c=e.target.closest('button[data-action]');if(!c||c.disabled)return;const a=c.dataset.action,v=c.dataset.value;if(a==='guard-status'){go('settings');return;}if(a==='sound'){sound=!sound;save('sound',sound);paintSound();return;}if(a==='face')choose(Number(v));if(a==='face-quote'){quoteIndex=(quoteIndex+1)%quotes.length;paintQuote();if(!reduced.matches)quote.animate([{opacity:.15,transform:'translateY(3px)'},{opacity:1,transform:'none'}],{duration:280});}if(a==='home-lock'){const members=apps.filter(x=>x.group===Number(v)),on=!members.every(x=>state.locked.has(x.id));members.forEach(x=>setLocked(x,on));paintLocks();announce(categories[v][0]+' · '+(on?'全部锁定':'全部解锁'));}if(a==='time-preset')moveWheels(v,true);if(a!=='face-quote')clickSound();});
 }
 buildHome();buildRank();buildSettings();buildLab();paintCategories();paintRanks();
 upgradePreview();
