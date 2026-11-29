@@ -1,6 +1,7 @@
 # Local tools & caches (Android SDK, Gradle distribution & cache)
 .tools/
 .gradle/
+.kotlin/
 .idea/
 *.iml
 local.properties
