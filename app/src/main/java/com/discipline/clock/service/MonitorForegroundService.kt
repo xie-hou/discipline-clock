@@ -35,56 +35,72 @@ class MonitorForegroundService : Service() {
         )
     }
 
-    private var observing = false
+    private var notificationState: NotificationState? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        FocusTimerEngine.checkAutoUnlock(applicationContext)
         manager.createNotificationChannel(NotificationChannel(
             CHANNEL_ID, "自律监控", NotificationManager.IMPORTANCE_LOW
         ))
-        val notification = buildNotification(
-            RuleStorage.masterEnabled.value, RuleStorage.autoUnlockSchedule.value
-        )
+        val state = refreshMonitoringState()
+        val notification = buildNotification(state)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
-        if (!observing) {
-            observing = true
-            observeMonitoringState()
-        }
+        val shouldObserve = notificationState == null
+        notificationState = state
+        if (shouldObserve) observeMonitoringState()
         return START_STICKY
     }
 
     private fun observeMonitoringState() {
         scope.launch {
-            combine(RuleStorage.masterEnabled, RuleStorage.autoUnlockSchedule, ::buildNotification)
-                .collect { manager.notify(NOTIFICATION_ID, it) }
-        }
-        scope.launch {
-            RuleStorage.autoUnlockSchedule.collectLatest { schedule ->
-                if (!schedule.enabled || schedule.targetEpochMs <= 0L) return@collectLatest
-                while (RuleStorage.autoUnlockSchedule.value == schedule) {
-                    if (FocusTimerEngine.checkAutoUnlock(applicationContext)) break
-                    delay((schedule.targetEpochMs - System.currentTimeMillis()).coerceIn(1L, 1_000L))
+            combine(
+                RuleStorage.masterEnabled, RuleStorage.autoUnlockSchedule, RuleStorage.cheatDayConfig
+            ) { _, _, _ -> Unit }.collectLatest {
+                while (true) {
+                    val state = refreshMonitoringState()
+                    if (state != notificationState) {
+                        manager.notify(NOTIFICATION_ID, buildNotification(state))
+                        notificationState = state
+                    }
+                    val schedule = state.schedule
+                    val nextCheck = if (schedule.enabled && schedule.targetEpochMs > 0L) {
+                        (schedule.targetEpochMs - System.currentTimeMillis()).coerceIn(1L, 1_000L)
+                    } else {
+                        1_000L
+                    }
+                    delay(nextCheck)
                 }
             }
         }
     }
 
-    private fun buildNotification(enabled: Boolean, schedule: AutoUnlockSchedule): Notification {
-        val monitoring = if (enabled) "管控中" else "管控已关闭"
+    private fun refreshMonitoringState(): NotificationState {
+        val cheatDayActive = FocusTimerEngine.refreshMonitoring(applicationContext)
+        return NotificationState(RuleStorage.masterEnabled.value, RuleStorage.autoUnlockSchedule.value, cheatDayActive)
+    }
+
+    private fun buildNotification(state: NotificationState): Notification {
+        val monitoring = if (state.enabled) "管控中" else "管控已关闭"
+        val schedule = state.schedule
         val autoUnlock = if (schedule.enabled && schedule.targetEpochMs > 0L) {
             "${schedule.formattedTime()} 自动全解锁"
         } else {
             "未开启自动全解锁"
         }
+        val content = if (state.cheatDayActive) {
+            "今日放纵日 · 自由摸鱼中（次日零点自动恢复自律）"
+        } else {
+            "$monitoring · $autoUnlock"
+        }
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(getString(R.string.app_name))
-            .setContentText("$monitoring · $autoUnlock")
+            .setContentText(content)
+            .setStyle(Notification.BigTextStyle().bigText(content))
             .setContentIntent(openAppIntent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -100,6 +116,12 @@ class MonitorForegroundService : Service() {
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
+
+    private data class NotificationState(
+        val enabled: Boolean,
+        val schedule: AutoUnlockSchedule,
+        val cheatDayActive: Boolean
+    )
 
     companion object {
         private const val CHANNEL_ID = "discipline_monitor"

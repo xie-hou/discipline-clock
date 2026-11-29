@@ -31,6 +31,8 @@ object RuleStorage {
     private const val KEY_AUTO_UNLOCK_HOUR = "auto_unlock_hour"
     private const val KEY_AUTO_UNLOCK_MINUTE = "auto_unlock_minute"
     private const val KEY_AUTO_UNLOCK_TARGET_MS = "auto_unlock_target_ms"
+    private const val KEY_CHEAT_WEEKLY_DAYS = "cheat_weekly_days"
+    private const val KEY_CHEAT_ONEOFF_DATE = "cheat_oneoff_date"
 
     @Volatile
     private var initialized = false
@@ -50,6 +52,9 @@ object RuleStorage {
 
     private val _autoUnlockSchedule = MutableStateFlow(AutoUnlockSchedule())
     val autoUnlockSchedule: StateFlow<AutoUnlockSchedule> = _autoUnlockSchedule.asStateFlow()
+
+    private val _cheatDayConfig = MutableStateFlow(CheatDayConfig())
+    val cheatDayConfig: StateFlow<CheatDayConfig> = _cheatDayConfig.asStateFlow()
 
     private val cooldownEndMap = mutableMapOf<String, Long>()
     private val pendingBonusMap = mutableMapOf<String, Int>()
@@ -79,6 +84,17 @@ object RuleStorage {
             hour = prefs.getInt(KEY_AUTO_UNLOCK_HOUR, 22),
             minute = prefs.getInt(KEY_AUTO_UNLOCK_MINUTE, 30),
             targetEpochMs = prefs.getLong(KEY_AUTO_UNLOCK_TARGET_MS, 0L)
+        )
+
+        val savedWeekly = prefs.getString(KEY_CHEAT_WEEKLY_DAYS, "").orEmpty()
+            .split(",")
+            .mapNotNull { it.trim().toIntOrNull() }
+            .filter { it in 1..7 }
+            .toSet()
+        val savedOneOff = prefs.getString(KEY_CHEAT_ONEOFF_DATE, "").orEmpty()
+        _cheatDayConfig.value = CheatDayConfig(
+            weeklyDays = savedWeekly,
+            oneOffDateKey = savedOneOff
         )
 
         // Load rules
@@ -260,6 +276,57 @@ object RuleStorage {
         saveCooldownsLocked()
         saveBonusesLocked()
         return true
+    }
+
+    /**
+     * 判断今天是否为「放纵日」（每周循环命中 OR 今日临时放纵命中）
+     */
+    fun isCheatDayActiveToday(): Boolean {
+        val cfg = _cheatDayConfig.value
+        val today = todayKey()
+        if (cfg.oneOffDateKey == today) return true
+        val dow = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
+        return dow in cfg.weeklyDays
+    }
+
+    /**
+     * 切换某一天（Calendar.DAY_OF_WEEK: 1=周日..7=周六）是否为每周循环放纵日
+     */
+    @Synchronized
+    fun toggleWeeklyCheatDay(context: Context, dayOfWeek: Int) {
+        ensureInit(context)
+        if (dayOfWeek !in 1..7) return
+        val current = _cheatDayConfig.value
+        val updatedDays = if (dayOfWeek in current.weeklyDays) {
+            current.weeklyDays - dayOfWeek
+        } else {
+            current.weeklyDays + dayOfWeek
+        }
+        val next = current.copy(weeklyDays = updatedDays)
+        _cheatDayConfig.value = next
+        prefs.edit().putString(KEY_CHEAT_WEEKLY_DAYS, updatedDays.sorted().joinToString(",")).apply()
+        if (isCheatDayActiveToday()) {
+            cooldownEndMap.clear()
+            saveCooldownsLocked()
+            _activeSession.value = ActiveSessionState()
+        }
+    }
+
+    /**
+     * 开启/关闭「今天临时放纵一天」
+     */
+    @Synchronized
+    fun setTodayOneOffCheatDay(context: Context, enabled: Boolean) {
+        ensureInit(context)
+        val today = todayKey()
+        val next = _cheatDayConfig.value.copy(oneOffDateKey = if (enabled) today else "")
+        _cheatDayConfig.value = next
+        prefs.edit().putString(KEY_CHEAT_ONEOFF_DATE, next.oneOffDateKey).apply()
+        if (enabled) {
+            cooldownEndMap.clear()
+            saveCooldownsLocked()
+            _activeSession.value = ActiveSessionState()
+        }
     }
 
     @Synchronized

@@ -27,6 +27,17 @@ data class AutoUnlockSchedule(
 }
 
 /**
+ * 放纵日（自由摸鱼日）配置：
+ * 放纵日当天全天完全不管控、不弹悬浮时钟、不锁屏，次日零点自动恢复自律。
+ */
+data class CheatDayConfig(
+    /** 每周循环的放纵日，使用 Calendar.DAY_OF_WEEK 值：1=周日, 2=周一 .. 7=周六 */
+    val weeklyDays: Set<Int> = emptySet(),
+    /** 临时放纵的日期（yyyy-MM-dd），仅当天生效 */
+    val oneOffDateKey: String = ""
+)
+
+/**
  * 单个受控应用的自律规则配置
  */
 data class AppRule(

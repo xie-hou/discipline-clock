@@ -94,6 +94,7 @@ import com.discipline.clock.data.LockIntentExtras
 import com.discipline.clock.data.RuleStorage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -112,6 +113,7 @@ class LockActivity : ComponentActivity() {
             val previousTarget = state.getLong("auto_unlock_target_ms")
             if (previousTarget > 0L) schedule = schedule.copy(enabled = true, targetEpochMs = previousTarget)
         }
+        if (!refreshLock()) return
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -121,7 +123,9 @@ class LockActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                RuleStorage.autoUnlockSchedule.collectLatest {
+                combine(
+                    RuleStorage.autoUnlockSchedule, RuleStorage.cheatDayConfig
+                ) { _, _ -> Unit }.collectLatest {
                     while (refreshLock()) {
                         val cooldown = (request.cooldownEndMs - nowMs).takeIf { it > 0L } ?: 1_000L
                         val scheduled = if (schedule.enabled) schedule.targetEpochMs - nowMs else cooldown
@@ -204,7 +208,7 @@ class LockActivity : ComponentActivity() {
             return false
         }
         val cooldownExpired = nowMs >= request.cooldownEndMs && taps < request.tapTarget
-        if (!masterEnabled || cooldownExpired || request.packageName.isBlank()) {
+        if (RuleStorage.isCheatDayActiveToday() || !masterEnabled || cooldownExpired || request.packageName.isBlank()) {
             finish()
             return false
         }

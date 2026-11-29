@@ -13,34 +13,59 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import com.discipline.clock.data.UsageStatsHelper
 
 object PermissionHelper {
     const val NOTIFICATION_REQUEST_CODE = 401
 
-    enum class Permission(val title: String) {
-        ACCESSIBILITY("无障碍服务"),
-        OVERLAY("悬浮窗"),
-        BATTERY("电池优化豁免"),
-        NOTIFICATIONS("通知")
+    enum class Permission(val title: String, val purpose: String) {
+        ACCESSIBILITY("无障碍服务", "识别当前打开的应用"),
+        OVERLAY("悬浮窗", "显示灵动岛倒计时"),
+        USAGE("使用情况访问权限", "读取今日与本月前台使用时长"),
+        NOTIFICATIONS("通知", "显示后台守护状态"),
+        BATTERY("忽略电池优化", "减少系统在后台中断守护")
     }
 
     fun missingPermissions(context: Context): List<Permission> = Permission.entries.filterNot { permission ->
         when (permission) {
             Permission.ACCESSIBILITY -> isAccessibilityEnabled(context)
             Permission.OVERLAY -> canDrawOverlays(context)
+            Permission.USAGE -> UsageStatsHelper.hasUsageAccessPermission(context)
             Permission.BATTERY -> isIgnoringBatteryOptimizations(context)
             Permission.NOTIFICATIONS -> hasNotificationPermission(context)
         }
     }
 
-    fun findFirstMissingPermission(context: Context): Permission? = missingPermissions(context).firstOrNull()
-
-    fun openNextMissingPermission(activity: Activity): Boolean = when (findFirstMissingPermission(activity)) {
-        Permission.ACCESSIBILITY -> openAccessibilitySettings(activity)
-        Permission.OVERLAY -> openOverlaySettings(activity)
-        Permission.BATTERY -> openBatteryOptimizationSettings(activity)
-        Permission.NOTIFICATIONS -> requestNotificationPermission(activity)
-        null -> false
+    fun openPermission(activity: Activity, permission: Permission, launch: (Intent) -> Unit): Boolean {
+        val appUri = Uri.fromParts("package", activity.packageName, null)
+        val intents = when (permission) {
+            Permission.ACCESSIBILITY -> listOf(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            Permission.OVERLAY -> listOf(
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, appUri),
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
+            )
+            Permission.USAGE -> listOf(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            Permission.BATTERY -> listOf(
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, appUri),
+                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+            )
+            Permission.NOTIFICATIONS -> {
+                if (requestNotificationPermission(activity)) return true
+                listOf(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
+                })
+            }
+        }
+        return intents.any { intent ->
+            try {
+                launch(intent)
+                true
+            } catch (_: ActivityNotFoundException) {
+                false
+            } catch (_: SecurityException) {
+                false
+            }
+        }
     }
 
     fun isAccessibilityEnabled(context: Context): Boolean {
@@ -62,22 +87,6 @@ object PermissionHelper {
         context.getSystemService(PowerManager::class.java)
             ?.isIgnoringBatteryOptimizations(context.packageName) == true
 
-    fun openAccessibilitySettings(context: Context): Boolean =
-        openSettings(context, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-
-    fun openOverlaySettings(context: Context): Boolean =
-        openSettings(context, Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, packageUri(context))) ||
-            openSettings(context, Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
-
-    fun openNotificationSettings(context: Context): Boolean =
-        openSettings(context, Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-        })
-
-    fun openBatteryOptimizationSettings(context: Context): Boolean =
-        openSettings(context, Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, packageUri(context))) ||
-            openSettings(context, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-
     private fun requestNotificationPermission(activity: Activity): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
         val permission = Manifest.permission.POST_NOTIFICATIONS
@@ -85,22 +94,11 @@ object PermissionHelper {
         val attempts = preferences.getInt("notification_request_attempts", 0)
         if (attempts >= 2 &&
             !ActivityCompat.shouldShowRequestPermissionRationale(activity, permission)
-        ) return openNotificationSettings(activity)
+        ) return false
 
         preferences.edit().putInt("notification_request_attempts", attempts + 1).apply()
         ActivityCompat.requestPermissions(activity, arrayOf(permission), NOTIFICATION_REQUEST_CODE)
         return true
     }
 
-    private fun packageUri(context: Context): Uri = Uri.fromParts("package", context.packageName, null)
-
-    private fun openSettings(context: Context, intent: Intent): Boolean = try {
-        if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
-        true
-    } catch (_: ActivityNotFoundException) {
-        false
-    } catch (_: SecurityException) {
-        false
-    }
 }

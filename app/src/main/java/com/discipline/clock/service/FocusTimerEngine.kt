@@ -1,10 +1,12 @@
 package com.discipline.clock.service
 
+import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.util.Log
 import android.view.inputmethod.InputMethodManager
 import com.discipline.clock.data.ActiveSessionState
@@ -26,17 +28,22 @@ object FocusTimerEngine {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var foregroundPackage: String? = null
+    private var lastForegroundPackage: String? = null
+    private var pausedForCheatDay = false
     private var timerJob: Job? = null
 
     fun onForegroundPackageChanged(context: Context, packageName: String) {
         val appContext = context.applicationContext
         onMain {
-            if (checkAutoUnlock(appContext)) return@onMain
+            val ignored = isIgnoredPackage(appContext, packageName)
+            if (packageName == appContext.packageName) lastForegroundPackage = null
+            if (!ignored) lastForegroundPackage = packageName
+            if (checkAutoUnlock(appContext) || checkCheatDay()) return@onMain
             if (!RuleStorage.masterEnabled.value) {
                 clearSession()
                 return@onMain
             }
-            if (isIgnoredPackage(appContext, packageName)) return@onMain
+            if (ignored) return@onMain
             val rule = RuleStorage.getRule(packageName)
             if (rule == null) {
                 clearSession()
@@ -67,11 +74,37 @@ object FocusTimerEngine {
         }
     }
 
-    fun stopAll() = onMain { clearSession() }
+    fun stopAll() = onMain {
+        lastForegroundPackage = null
+        pausedForCheatDay = false
+        clearSession()
+    }
+
+    internal fun refreshMonitoring(context: Context): Boolean {
+        val autoUnlocked = checkAutoUnlock(context)
+        if (checkCheatDay()) return true
+        if (pausedForCheatDay) {
+            pausedForCheatDay = false
+            if (!autoUnlocked && RuleStorage.masterEnabled.value && foregroundPackage == null &&
+                context.getSystemService(PowerManager::class.java)?.isInteractive == true &&
+                context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false
+            ) {
+                lastForegroundPackage?.let { onForegroundPackageChanged(context, it) }
+            }
+        }
+        return false
+    }
 
     internal fun checkAutoUnlock(context: Context): Boolean {
         if (!RuleStorage.checkAndApplyAutoUnlock(context)) return false
         clearSession()
+        return true
+    }
+
+    private fun checkCheatDay(): Boolean {
+        if (!RuleStorage.isCheatDayActiveToday()) return false
+        if (!pausedForCheatDay || foregroundPackage != null) clearSession()
+        pausedForCheatDay = true
         return true
     }
 
@@ -89,7 +122,7 @@ object FocusTimerEngine {
         timerJob = scope.launch {
             var state = initial
             while (true) {
-                if (checkAutoUnlock(context)) return@launch
+                if (checkAutoUnlock(context) || checkCheatDay()) return@launch
                 val rule = RuleStorage.getRule(packageName)
                 if (!RuleStorage.masterEnabled.value || rule == null) {
                     clearSession()
@@ -116,7 +149,7 @@ object FocusTimerEngine {
     }
 
     private fun lock(context: Context, rule: AppRule, cooldownEnd: Long, previous: ActiveSessionState) {
-        if (checkAutoUnlock(context)) return
+        if (checkAutoUnlock(context) || checkCheatDay()) return
         FloatingClockOverlay.hide()
         val remainingMs = (cooldownEnd - System.currentTimeMillis()).coerceAtLeast(0L)
         RuleStorage.updateActiveSession(previous.copy(
