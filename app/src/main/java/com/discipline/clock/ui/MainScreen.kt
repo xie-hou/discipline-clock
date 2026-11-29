@@ -7,6 +7,12 @@ import android.graphics.RenderNode
 import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.RequiresApi
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.core.graphics.drawable.toBitmap
+import java.util.concurrent.ConcurrentHashMap
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
@@ -25,6 +31,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -699,6 +706,59 @@ private fun ActionCapsule(
     }
 }
 
+private val appIconCache = ConcurrentHashMap<String, ImageBitmap>()
+
+@Composable
+private fun InstalledAppIcon(
+    packageName: String,
+    appName: String,
+    size: Dp = 40.dp
+) {
+    val context = LocalContext.current
+    val atmosphere = LocalClockAtmosphere.current
+    val iconBitmap by produceState<ImageBitmap?>(initialValue = appIconCache[packageName], key1 = packageName) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) {
+                try {
+                    val drawable = context.packageManager.getApplicationIcon(packageName)
+                    val px = 128
+                    drawable.toBitmap(px, px).asImageBitmap().also {
+                        appIconCache[packageName] = it
+                    }
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        }
+    }
+    val shape = RoundedCornerShape(10.dp)
+    val bmp = iconBitmap
+    if (bmp != null) {
+        Image(
+            bitmap = bmp,
+            contentDescription = appName,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(size)
+                .clip(shape)
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(shape)
+                .background(atmosphere.dial),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = appName.take(1).ifEmpty { "?" },
+                color = atmosphere.accent,
+                style = MaterialTheme.typography.titleMedium
+            )
+        }
+    }
+}
+
 @Composable
 private fun UsageRow(
     app: InstalledAppInfo, enabled: Boolean, duration: Long?, maxUsage: Long, period: String, rank: Int?,
@@ -710,6 +770,7 @@ private fun UsageRow(
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         if (rank != null) Text(rank.toString().padStart(2, '0'), color = atmosphere.accent,
             fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelMedium)
+        InstalledAppIcon(app.packageName, app.appName, size = 40.dp)
         Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "编辑${app.appName}规则", onClick = onEdit)
             .heightIn(min = 48.dp).padding(vertical = 3.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(app.appName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1014,6 +1075,8 @@ private fun CategorySheet(
                             }
                         ), verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = checked, onCheckedChange = null, modifier = Modifier.padding(end = 10.dp))
+                            InstalledAppIcon(app.packageName, app.appName, size = 34.dp)
+                            Box(Modifier.width(10.dp))
                             Text(app.appName, style = MaterialTheme.typography.bodyLarge)
                         }
                         HorizontalDivider(color = CardOutline)
