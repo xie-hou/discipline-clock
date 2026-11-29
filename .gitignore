@@ -1,0 +1,21 @@
+# Local tools & caches (Android SDK, Gradle distribution & cache)
+.tools/
+.gradle/
+.idea/
+*.iml
+local.properties
+
+# Build outputs & APKs
+build/
+app/build/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# OS & temporary files
+.DS_Store
+Thumbs.db
+captures/
+.externalNativeBuild/
+.cxx/

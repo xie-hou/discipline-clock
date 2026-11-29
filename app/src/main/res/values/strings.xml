@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">强制自律时钟</string>
+    <string name="accessibility_service_label">强制自律时钟 · 前台监测</string>
+    <string name="accessibility_service_description">用于实时检测你当前正在使用的应用时长，在达到单次限制时弹出强制锁定页与悬浮自律时钟。所有数据仅保存在本机，不会上传。</string>
+</resources>
