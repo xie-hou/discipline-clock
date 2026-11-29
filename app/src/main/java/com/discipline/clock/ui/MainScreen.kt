@@ -2,6 +2,7 @@ package com.discipline.clock.ui
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.Shader
@@ -33,12 +34,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -46,7 +47,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.widthIn
@@ -56,7 +56,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -66,28 +65,21 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.AccessTime
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.CheckCircleOutline
 import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.LockClock
-import androidx.compose.material.icons.outlined.SportsEsports
-import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -112,20 +104,23 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
@@ -134,14 +129,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.discipline.clock.data.ActiveSessionState
@@ -150,9 +142,9 @@ import com.discipline.clock.data.AppRule
 import com.discipline.clock.data.AutoUnlockSchedule
 import com.discipline.clock.data.CheatDayConfig
 import com.discipline.clock.data.ChineseAppCatalog
-import com.discipline.clock.data.DailyStats
 import com.discipline.clock.data.InstalledAppInfo
 import com.discipline.clock.data.RuleStorage
+import com.discipline.clock.lock.LockActivity
 import com.discipline.clock.data.SessionPhase
 import com.discipline.clock.data.UsageStatsHelper
 import com.discipline.clock.service.MonitorForegroundService
@@ -160,6 +152,7 @@ import com.discipline.clock.ui.PermissionHelper.Permission
 import com.discipline.clock.ui.theme.CardOutline
 import com.discipline.clock.ui.theme.DisciplineClockTheme
 import com.discipline.clock.ui.theme.LocalClockAtmosphere
+import com.discipline.clock.ui.theme.LocalClockFacePalette
 import com.discipline.clock.ui.theme.ReadyGreen
 import com.discipline.clock.ui.theme.ScheduleOrange
 import com.discipline.clock.update.AppUpdater
@@ -167,7 +160,6 @@ import com.discipline.clock.update.ReleaseInfo
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Calendar
@@ -177,14 +169,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 private enum class ClockTab(val title: String, val icon: ImageVector) {
     DIAL("表盘", Icons.Outlined.AccessTime),
-    QUICK("速锁", Icons.Outlined.LockClock),
+    QUICK("速锁", Icons.Outlined.Bolt),
     SETTINGS("设置", Icons.Outlined.Tune)
 }
 
@@ -199,10 +188,15 @@ fun MainScreen(
     onOpenPermission: (PermissionHelper.Permission?) -> Unit
 ) {
     val context = LocalContext.current.applicationContext
+    val soundPreferences = remember(context) { context.getSharedPreferences("clock_ui", Context.MODE_PRIVATE) }
+    var sound by remember { mutableStateOf(soundPreferences.getBoolean("mechanical_sound", true)) }
+    val toggleSound = {
+        sound = !sound
+        soundPreferences.edit().putBoolean("mechanical_sound", sound).apply()
+    }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val masterEnabled by RuleStorage.masterEnabled.collectAsState()
     val activeSession by RuleStorage.activeSession.collectAsState()
-    val dailyStats by RuleStorage.dailyStats.collectAsState()
     val rules by RuleStorage.rules.collectAsState()
     val schedule by RuleStorage.autoUnlockSchedule.collectAsState()
     val cheat by RuleStorage.cheatDayConfig.collectAsState()
@@ -254,7 +248,11 @@ fun MainScreen(
     var ranking by rememberSaveable { mutableStateOf(Ranking.TODAY) }
     var search by rememberSaveable { mutableStateOf("") }
     var categorySheet by rememberSaveable { mutableStateOf<AppCategory?>(null) }
-    var preview by rememberSaveable { mutableStateOf(false) }
+    val activityContext = LocalContext.current
+    val previewLock = {
+        activityContext.startActivity(Intent(activityContext, LockActivity::class.java)
+            .putExtra(LockActivity.EXTRA_IS_PREVIEW, true))
+    }
     var pickingTime by rememberSaveable { mutableStateOf(false) }
     var editingPackage by rememberSaveable { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
@@ -281,11 +279,18 @@ fun MainScreen(
         }
     }
     val maxUsage = remember(periodUsage, apps) { apps.maxOfOrNull { periodUsage[it.packageName] ?: 0L } ?: 0L }
+    var showGuardPrompt by rememberSaveable { mutableStateOf(false) }
+    val warnIfAccessibilityMissing = {
+        if (!PermissionHelper.isAccessibilityEnabled(context)) showGuardPrompt = true
+    }
     val toggleApp: (InstalledAppInfo) -> Unit = { app ->
         val current = RuleStorage.rules.value.firstOrNull { it.packageName == app.packageName }
         val enabling = current?.enabled != true
         RuleStorage.upsertRule(context, (current ?: app.defaultRule()).copy(enabled = enabling))
-        if (enabling && (cheatDay || !masterEnabled)) notify(inactiveRuleNotice(cheatDay))
+        if (enabling) {
+            warnIfAccessibilityMissing()
+            if (cheatDay || !masterEnabled) notify(inactiveRuleNotice(cheatDay))
+        }
     }
     val usagePermission = { onOpenPermission(PermissionHelper.Permission.USAGE) }
     val toggleCategory: (AppCategory) -> Unit = toggle@{ category ->
@@ -294,6 +299,7 @@ fun MainScreen(
         val current = RuleStorage.rules.value.associateBy { it.packageName }
         val allEnabled = installed.all { current[it.packageName]?.enabled == true }
         syncCategory(context, category, installed, if (allEnabled) emptyList() else installed, null)
+        if (!allEnabled) warnIfAccessibilityMissing()
         val notice = if (allEnabled) "已取消该分类管控" else "已开启 ${installed.size} 个应用的管控规则"
         notify(if (!allEnabled && (!masterEnabled || cheatDay)) "$notice；${inactiveRuleNotice(cheatDay)}" else notice)
     }
@@ -301,10 +307,15 @@ fun MainScreen(
     DisciplineClockTheme(cheatDay) {
         val atmosphere = LocalClockAtmosphere.current
         val updater = rememberUpdateAction(notify)
+        val configuration = LocalConfiguration.current
+        val pageInset = if (configuration.screenWidthDp <= 465) 14.dp else 20.dp
+        val faceHeight = if (configuration.screenHeightDp <= 600) 112.dp
+            else (configuration.screenHeightDp - 465).coerceIn(148, 222).dp
         val glass = remember { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) GlassBackdrop() else null }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(atmosphere.top, atmosphere.bottom)))) {
             AnimatedContent(
                 targetState = tab,
+                contentAlignment = Alignment.TopCenter,
                 modifier = Modifier.fillMaxSize().recordGlassSource(glass),
                 transitionSpec = {
                     val direction = if (targetState.ordinal > initialState.ordinal) 1 else -1
@@ -315,40 +326,51 @@ fun MainScreen(
                 label = "tab"
             ) { page ->
                 LazyColumn(
-                    Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
+                    Modifier.widthIn(max = 465.dp).fillMaxSize().statusBarsPadding().navigationBarsPadding(),
                     state = when (page) { ClockTab.DIAL -> dialScroll; ClockTab.QUICK -> quickScroll; ClockTab.SETTINGS -> settingsScroll },
-                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 108.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    contentPadding = PaddingValues(start = pageInset, end = pageInset, top = 8.dp, bottom = 78.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     when (page) {
                         ClockTab.DIAL -> {
+                            item("brand") {
+                                BrandHeader(now, missingPermissions, masterEnabled, serviceRunning, cheatDay,
+                                    onOpenPermission, { tab = ClockTab.SETTINGS })
+                            }
                             item("hero") {
-                                DialHero(now, resumed && tab == ClockTab.DIAL, masterEnabled, serviceRunning, cheatDay,
-                                    missingPermissions, activeSession, dailyStats, apps.sumOf { todayUsage[it.packageName] ?: 0L },
+                                DialHero(now, resumed && tab == ClockTab.DIAL, masterEnabled, cheatDay,
+                                    activeSession, apps.sumOf { todayUsage[it.packageName] ?: 0L },
                                     usageAuthorized && usage != null,
                                     apps.count { it.packageName in enabledPackages }.toFloat() / apps.size.coerceAtLeast(1),
-                                    { tab = ClockTab.SETTINGS })
+                                    faceHeight, sound, toggleSound)
                             }
                             item("home quick lock") {
                                 HomeQuickLocks(byCategory, enabledPackages, scan?.isSuccess == true, toggleCategory)
                             }
                             item("shortcuts") {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    ActionCapsule(if (cheatDay) "放纵日 · 生效中" else "放纵日", { tab = ClockTab.SETTINGS }, Modifier.weight(1f), selected = cheatDay)
-                                    ActionCapsule(if (schedule.enabled) "${schedule.formattedTime()} 全解锁" else "定时全解锁", { pickingTime = true }, Modifier.weight(1f))
+                                    ActionCapsule(if (cheatDay) "放纵日 · 生效中" else "放纵日", { tab = ClockTab.SETTINGS }, Modifier.weight(1f), selected = cheatDay, fillColor = Color.White, icon = Icons.Outlined.WbSunny)
+                                    ActionCapsule(if (schedule.enabled) "${schedule.formattedTime()} 全解锁" else "定时全解锁", { pickingTime = true }, Modifier.weight(1f), fillColor = Color.White, icon = Icons.Outlined.AccessTime)
                                 }
                             }
+                            item("lock preview") { ActionCapsule("预览锁屏", previewLock) }
                             item("top") {
                                 DashboardCard {
-                                    SectionHeading("今日时间刺客 Top 3", "看看今天的时间去了哪里")
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        Text("今日时间刺客", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                        Text("Top 3 / Android", Modifier.background(Color(0xFFEFF1EE), RoundedCornerShape(7.dp))
+                                            .padding(horizontal = 6.dp, vertical = 3.dp), fontSize = 9.sp)
+                                    }
                                     when {
                                         !usageAuthorized -> UsagePermissionPrompt(pendingPermission == null, usagePermission)
                                         usage == null || scan == null -> SecondaryText("正在读取今日使用时长…")
                                         scan?.isFailure == true -> ScanError { revision++ }
                                         topApps.isEmpty() -> SecondaryText("今天还没有可显示的使用记录。")
                                         else -> topApps.forEachIndexed { index, app ->
+                                            if (index > 0) HorizontalDivider(color = Color(0xFFEDF0EB))
                                             UsageRow(app, rulesByPackage[app.packageName]?.enabled == true, todayUsage[app.packageName],
-                                                todayUsage[topApps.first().packageName] ?: 0L, "今日", index + 1,
+                                                todayUsage[topApps.first().packageName] ?: 0L, index + 1,
                                                 { editingPackage = app.packageName }, { toggleApp(app) })
                                         }
                                     }
@@ -356,7 +378,7 @@ fun MainScreen(
                             }
                         }
                         ClockTab.QUICK -> {
-                            item("quick header") { PageHeading("速锁", "给最容易刷过头的应用设个上限。") }
+                            item("quick header") { PageHeading("一键速锁", "哪里最容易刷过头，就先给哪里设道界线。") }
                             if (!masterEnabled || cheatDay) item("inactive notice") { SecondaryText(inactiveRuleNotice(cheatDay)) }
                             item("categories") {
                                 QuickCategoryStrip(byCategory, enabledPackages, scan?.isSuccess == true, { categorySheet = it }, toggleCategory)
@@ -380,7 +402,7 @@ fun MainScreen(
                                     DashboardCard {
                                         UsageRow(app, rulesByPackage[app.packageName]?.enabled == true,
                                             if (usageAuthorized && usage != null) periodUsage[app.packageName] ?: 0L else null,
-                                            maxUsage, if (ranking == Ranking.MONTH) "本月" else "今日",
+                                            maxUsage,
                                             if (ranking == Ranking.CATEGORY) null else index + 1,
                                             { editingPackage = app.packageName }, { toggleApp(app) })
                                     }
@@ -388,7 +410,7 @@ fun MainScreen(
                             }
                         }
                         ClockTab.SETTINGS -> {
-                            item("settings header") { PageHeading("设置", "按自己的节奏，安排守护与休息。") }
+                            item("settings header") { PageHeading("设置分寸", "自律可以认真，休息也可以。") }
                             item("master") {
                                 DashboardCard {
                                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -408,8 +430,8 @@ fun MainScreen(
                             } }
                             item("permissions") { PermissionsCard(missingPermissions, pendingPermission, onOpenPermission) }
                             item("preview") { DashboardCard {
-                                SectionHeading("灵动岛与锁屏", "预览悬浮倒计时和求饶互动，不影响真实规则。")
-                                ActionCapsule("一键试玩", { preview = true })
+                                SectionHeading("锁屏体验", "体验全屏锁定与求饶互动，规则和战绩保持原样。")
+                                ActionCapsule("预览锁屏", previewLock)
                             } }
                             item("updates") { DashboardCard {
                                 SectionHeading("在线更新", "检查 GitHub Releases 上可安装的新版本。")
@@ -419,13 +441,27 @@ fun MainScreen(
                     }
                 }
             }
-            Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 12.dp)) {
+            Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 19.dp, end = 19.dp, bottom = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
                 SnackbarHost(snackbar)
                 FloatingTabs(tab, glass) { tab = it }
             }
         }
-        if (preview) LockPreview { preview = false }
-        if (pickingTime) ScheduleTimeSheet(schedule, now.toLocalTime(), { pickingTime = false }) { hour, minute ->
+        if (showGuardPrompt) {
+            AlertDialog(
+                onDismissRequest = { showGuardPrompt = false },
+                title = { Text("无障碍守护尚未开启") },
+                text = { Text("锁定规则已保存。开启「分寸」的无障碍服务后，时钟才能识别打开的应用并执行锁定。") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showGuardPrompt = false
+                        onOpenPermission(Permission.ACCESSIBILITY)
+                    }) { Text("立即去开启无障碍") }
+                },
+                dismissButton = { TextButton(onClick = { showGuardPrompt = false }) { Text("稍后") } }
+            )
+        }
+        if (pickingTime) ScheduleTimeSheet(schedule, now.toLocalTime(), sound, { pickingTime = false }) { hour, minute ->
             RuleStorage.setAutoUnlockSchedule(context, true, hour, minute)
             MonitorForegroundService.start(context)
             pickingTime = false
@@ -434,6 +470,7 @@ fun MainScreen(
             CategorySheet(category, byCategory[category].orEmpty(), enabledPackages, { categorySheet = null }) { selected, duration ->
                 syncCategory(context, category, byCategory[category].orEmpty(), selected, duration)
                 categorySheet = null
+                if (selected.isNotEmpty()) warnIfAccessibilityMissing()
                 notify(if (selected.isEmpty()) "已取消该分类管控" else "已同步 ${selected.size} 个应用" +
                     if (!masterEnabled || cheatDay) "；${inactiveRuleNotice(cheatDay)}" else "")
             }
@@ -443,6 +480,7 @@ fun MainScreen(
             if (initialRule != null) RuleEditorDialog(initialRule, { editingPackage = null }, { rule ->
                 RuleStorage.upsertRule(context, rule)
                 editingPackage = null
+                if (rule.enabled) warnIfAccessibilityMissing()
             }, onDelete = if (packageName in rulesByPackage) ({
                 RuleStorage.removeRule(context, packageName)
                 editingPackage = null
@@ -460,41 +498,124 @@ private fun isMonitorRunning(context: Context): Boolean =
     context.getSystemService(ActivityManager::class.java)?.getRunningServices(Int.MAX_VALUE)
         ?.any { it.service.className == MonitorForegroundService::class.java.name && it.foreground } == true
 
-private val DialTime = DateTimeFormatter.ofPattern("HH:mm", Locale.CHINA)
-private val DialDate = DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.CHINA)
+private val HeaderDate = DateTimeFormatter.ofPattern("M 月 d 日 · EEEE", Locale.CHINA)
+
+@Composable
+private fun BrandHeader(
+    now: LocalDateTime, missing: List<Permission>, masterEnabled: Boolean, serviceRunning: Boolean,
+    cheatDay: Boolean, onPermission: (Permission) -> Unit, onSettings: () -> Unit
+) {
+    val permission = when {
+        Permission.ACCESSIBILITY in missing -> Permission.ACCESSIBILITY
+        Permission.OVERLAY in missing -> Permission.OVERLAY
+        else -> null
+    }
+    val active = permission == null && masterEnabled && serviceRunning && !cheatDay
+    val label = when {
+        permission == Permission.ACCESSIBILITY -> "未开启守护 · 点此开启"
+        permission == Permission.OVERLAY -> "未开启悬浮窗 · 点此开启"
+        cheatDay -> "放纵日免打扰"
+        !masterEnabled -> "后台守护已暂停"
+        active -> "后台守护运行中"
+        else -> "守护待启动"
+    }
+    val tint = if (permission != null) Color(0xFF794500) else LocalClockAtmosphere.current.accent
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("分寸 · 专注时钟", fontSize = 22.sp, lineHeight = 26.sp,
+                letterSpacing = (-1.1).sp, fontWeight = FontWeight.Bold)
+            Text(now.format(HeaderDate), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Row(Modifier.widthIn(max = 166.dp).clip(CircleShape)
+            .background(if (permission != null) Color(0xFFFFE3B2) else Color.White.copy(alpha = .67f))
+            .clickable(role = Role.Button) { if (permission != null) onPermission(permission) else onSettings() }
+            .padding(horizontal = 8.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            GuardDot(active, when {
+                permission != null || cheatDay -> Color(0xFFB77B35)
+                active -> Color(0xFF4DA65D)
+                else -> Color(0xFF959990)
+            })
+            Text(label, color = tint, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f, fill = false))
+        }
+    }
+}
 
 @Composable
 private fun DialHero(
-    now: LocalDateTime, animate: Boolean, masterEnabled: Boolean, serviceRunning: Boolean, cheatDay: Boolean,
-    missing: List<Permission>, session: ActiveSessionState, stats: DailyStats, usageMillis: Long,
-    usageAvailable: Boolean, managedRatio: Float, onSettings: () -> Unit
+    now: LocalDateTime, animate: Boolean, masterEnabled: Boolean, cheatDay: Boolean,
+    session: ActiveSessionState, usageMillis: Long, usageAvailable: Boolean, managedRatio: Float, faceHeight: Dp,
+    sound: Boolean, onToggleSound: () -> Unit
 ) {
-    DashboardCard {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("自律表盘", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
-            GuardDot(animate && masterEnabled && serviceRunning && !cheatDay, LocalClockAtmosphere.current.accent)
+    val palette = LocalClockFacePalette.current
+    val consumption = if (usageAvailable) (usageMillis / 28800000f).coerceIn(0f, 1f) else null
+    Surface(shape = RoundedCornerShape(29.dp), color = palette.paper) {
+        Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 11.dp)) {
+            ClockFaces(now, animate, cheatDay, consumption, managedRatio, faceHeight, sound, onToggleSound)
+            HorizontalDivider(color = palette.track)
+            Row(Modifier.fillMaxWidth().padding(top = 7.dp), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(6.dp).background(palette.accent, CircleShape))
+                    Text("今日屏幕消耗", fontSize = 10.sp, color = palette.muted)
+                }
+                Text(if (usageAvailable) "${UsageStatsHelper.formatDurationShort(usageMillis)} / 8h 参考线" else "待授权",
+                    fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = palette.muted)
+            }
+            if (masterEnabled && !cheatDay && session.phase != SessionPhase.IDLE) {
+                val seconds = if (session.phase == SessionPhase.LOCKED) session.cooldownRemainingSeconds else session.remainingSeconds
+                Text("${session.appName} · ${if (session.phase == SessionPhase.LOCKED) "冷却" else "本次剩余"} ${twoDigits(seconds / 60)}:${twoDigits(seconds % 60)}",
+                    Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium)
+            }
         }
-        Text(if (cheatDay) "今日放纵日 · 午夜恢复" else if (!masterEnabled) "全局管控已关闭" else if (!serviceRunning || Permission.ACCESSIBILITY in missing) "点击检查后台守护" else "后台守护运行中",
-            Modifier.clickable(onClick = onSettings), style = MaterialTheme.typography.labelMedium)
-        ClockFaces(now, animate, cheatDay, if (usageAvailable) (1f - usageMillis / 14400000f).coerceIn(0f, 1f) else null, managedRatio)
-        if (masterEnabled && !cheatDay && session.phase != SessionPhase.IDLE) {
-            val seconds = if (session.phase == SessionPhase.LOCKED) session.cooldownRemainingSeconds else session.remainingSeconds
-            Text("${session.appName} · ${if (session.phase == SessionPhase.LOCKED) "冷却" else "本次剩余"} ${twoDigits(seconds / 60)}:${twoDigits(seconds % 60)}",
-                Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+private enum class QuickCategory(val category: AppCategory, val title: String, val fill: Color, val ink: Color, svg: String) {
+    VIDEO(AppCategory.VIDEO, "视频", Color(0xFFF9E6DE), Color(0xFFA3422B),
+        "M3 9a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z M10 9l5 3-5 3z"),
+    GAME(AppCategory.GAME, "游戏", Color(0xFFECE8F4), Color(0xFF55458B),
+        "M8 8h8c2 0 3 1 4 4l1 4c.6 2-1 3-2 2l-4-3H9l-4 3c-1 1-2.6 0-2-2l1-4c1-3 2-4 4-4z M7 12h4 M9 10v4 M16 12h1"),
+    NOVEL(AppCategory.NOVEL, "小说", Color(0xFFE2F0E8), Color(0xFF286B50),
+        "M12 6v14 M3 5c4-1 7 0 9 2 2-2 5-3 9-2v13c-4-1-7 0-9 2-2-2-5-3-9-2z"),
+    SOCIAL(AppCategory.SOCIAL, "社交", Color(0xFFE2EFF7), Color(0xFF326384),
+        "M20 11a8 8 0 0 1-8 8H5l2-4a8 8 0 1 1 13-4z M9 11h.1 M12 11h.1 M15 11h.1");
+
+    val path = PathParser().parsePathString(svg).toPath()
+}
+
+@Composable
+private fun CategoryGlyph(style: QuickCategory, color: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        scale(size.width / 24f, size.height / 24f, pivot = Offset.Zero) {
+            drawPath(style.path, color, style = Stroke(1.65f, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
     }
 }
 
 @Composable
 private fun HomeQuickLocks(apps: Map<AppCategory, List<InstalledAppInfo>>, enabled: Set<String>, ready: Boolean, onToggle: (AppCategory) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("首页一键速锁", style = MaterialTheme.typography.labelLarge)
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text("首页一键速锁", Modifier.padding(start = 2.dp), fontSize = 11.sp,
+            fontWeight = FontWeight.Bold, color = Color(0xFF475546))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            listOf(AppCategory.VIDEO, AppCategory.GAME, AppCategory.NOVEL, AppCategory.SOCIAL).forEachIndexed { index, category ->
-                val installed = apps[category].orEmpty()
+            QuickCategory.entries.forEach { style ->
+                val installed = apps[style.category].orEmpty()
                 val locked = installed.isNotEmpty() && installed.all { it.packageName in enabled }
-                ActionCapsule((if (locked) "解" else "锁") + listOf("视频", "游戏", "小说", "社交")[index],
-                    { onToggle(category) }, Modifier.weight(1f), selected = locked, enabled = ready && installed.isNotEmpty())
+                val available = ready && installed.isNotEmpty()
+                val tint = if (locked) Color.White else style.ink.copy(alpha = if (available) 1f else .62f)
+                Row(Modifier.weight(1f).clip(RoundedCornerShape(19.dp))
+                    .background(if (locked) Color(0xFF293529) else style.fill)
+                    .border(1.dp, Color(0x20344434), RoundedCornerShape(19.dp))
+                    .clickable(enabled = available, role = Role.Button) { onToggle(style.category) }
+                    .heightIn(min = 35.dp).padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    CategoryGlyph(style, tint, Modifier.size(13.dp))
+                    Text((if (locked) "解锁" else "锁") + style.title, color = tint, fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                }
             }
         }
     }
@@ -504,81 +625,34 @@ private fun HomeQuickLocks(apps: Map<AppCategory, List<InstalledAppInfo>>, enabl
 private fun GuardDot(breathing: Boolean, color: Color) {
     val radius = if (breathing) {
         rememberInfiniteTransition(label = "guard breathing").animateFloat(
-            0.52f, 1f, infiniteRepeatable(tween(1_250), RepeatMode.Reverse), label = "guard halo"
+            4f, 7f, infiniteRepeatable(tween(1350), RepeatMode.Reverse), label = "guard halo"
         )
     } else null
-    Canvas(Modifier.size(26.dp)) {
-        drawCircle(color.copy(alpha = 0.17f), size.minDimension / 2 * (radius?.value ?: 0.65f))
-        drawCircle(color, 4.dp.toPx())
+    Canvas(Modifier.size(6.dp)) {
+        radius?.let { drawCircle(color.copy(alpha = .20f), it.value.dp.toPx()) }
+        drawCircle(color, 3.dp.toPx())
     }
-}
-
-@Composable
-private fun PrecisionDial(animate: Boolean, now: LocalDateTime, consumption: Float) {
-    val atmosphere = LocalClockAtmosphere.current
-    val progress = animateFloatAsState(consumption, spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "dial progress")
-    val wallTime = remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(animate) {
-        if (animate) while (true) withFrameNanos { wallTime.value = System.currentTimeMillis() }
-    }
-    Canvas(Modifier.fillMaxSize()) {
-        val radius = size.minDimension / 2
-        drawCircle(Brush.radialGradient(listOf(Color.White, atmosphere.dial), center, radius))
-        val arcRadius = radius * 0.92f
-        val arcBounds = Size(arcRadius * 2, arcRadius * 2)
-        val arcStart = center - Offset(arcRadius, arcRadius)
-        val arcStroke = Stroke(3.dp.toPx(), cap = StrokeCap.Round)
-        drawArc(atmosphere.accent.copy(alpha = 0.13f), -90f, 360f, false, arcStart, arcBounds, style = arcStroke)
-        if (progress.value > 0f) drawArc(atmosphere.accent, -90f, 360f * progress.value.coerceIn(0f, 1f),
-            false, arcStart, arcBounds, style = arcStroke)
-        repeat(60) { tick ->
-            val major = tick % 5 == 0
-            val direction = dialDirection(tick / 60.0)
-            drawLine(atmosphere.accent.copy(alpha = if (major) 0.86f else 0.33f),
-                center + direction * radius * (if (major) 0.73f else 0.79f), center + direction * radius * 0.84f,
-                strokeWidth = if (major) 1.8.dp.toPx() else 0.8.dp.toPx(), cap = StrokeCap.Round)
-        }
-    }
-    Canvas(Modifier.fillMaxSize().graphicsLayer()) {
-        val radius = size.minDimension / 2
-        val minute = (now.minute + now.second / 60.0) / 60
-        val hour = (now.hour % 12 + now.minute / 60.0) / 12
-        val second = if (animate) (wallTime.value % 60_000) / 60_000.0 else now.second / 60.0
-        drawLine(atmosphere.accent.copy(alpha = 0.45f), center + dialDirection(hour) * radius * 0.51f,
-            center + dialDirection(hour) * radius * 0.67f, 3.dp.toPx(), StrokeCap.Round)
-        drawLine(atmosphere.accent.copy(alpha = 0.72f), center + dialDirection(minute) * radius * 0.61f,
-            center + dialDirection(minute) * radius * 0.77f, 2.dp.toPx(), StrokeCap.Round)
-        val sweep = dialDirection(second)
-        val sweepColor = Color(0xFFB54D33)
-        drawLine(sweepColor, center + sweep * radius * 0.71f, center + sweep * radius * 0.88f, 1.35.dp.toPx(), StrokeCap.Round)
-        drawCircle(sweepColor, 2.dp.toPx(), center + sweep * radius * 0.88f)
-    }
-}
-
-private fun dialDirection(turns: Double): Offset {
-    val angle = 2 * PI * turns - PI / 2
-    return Offset(cos(angle).toFloat(), sin(angle).toFloat())
 }
 
 @Composable
 private fun FloatingTabs(active: ClockTab, glass: GlassBackdrop?, onSelect: (ClockTab) -> Unit) {
     val atmosphere = LocalClockAtmosphere.current
-    val shape = RoundedCornerShape(32.dp)
-    Surface(Modifier.fillMaxWidth(), shape = shape, color = Color.Transparent,
+    val shape = RoundedCornerShape(24.dp)
+    Surface(Modifier.widthIn(max = 332.dp).fillMaxWidth(), shape = shape, color = Color.Transparent,
         shadowElevation = 10.dp, border = BorderStroke(1.dp, Color.White.copy(alpha = 0.88f))) {
         Row(Modifier.paintGlass(glass).background(Brush.verticalGradient(listOf(Color.White.copy(alpha = if (glass == null) 0.94f else 0.84f),
             atmosphere.top.copy(alpha = if (glass == null) 0.82f else 0.72f)))).padding(5.dp).selectableGroup()) {
             ClockTab.entries.forEach { tab ->
                 val selected = tab == active
                 val interaction = remember { MutableInteractionSource() }
-                val tint by animateColorAsState(if (selected) atmosphere.accent else MaterialTheme.colorScheme.onSurfaceVariant, label = "tab tint")
-                val fill by animateColorAsState(if (selected) atmosphere.dial else Color.Transparent,
+                val tint by animateColorAsState(if (selected) Color.White else Color(0xFF565E55), label = "tab tint")
+                val fill by animateColorAsState(if (selected) Color(0xFF283128) else Color.Transparent,
                     spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "tab selection")
                 Column(Modifier.weight(1f).springPress(interaction).clip(CircleShape).background(fill)
                     .selectable(selected, interaction, LocalIndication.current, role = Role.Tab) { onSelect(tab) }
-                    .padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(tab.icon, null, Modifier.size(21.dp), tint = tint)
-                    Text(tab.title, style = MaterialTheme.typography.labelMedium, color = tint)
+                    .padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(tab.icon, null, Modifier.size(17.dp), tint = tint)
+                    Text(tab.title, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = tint)
                 }
             }
         }
@@ -662,17 +736,25 @@ private fun SectionLabel(title: String, subtitle: String, modifier: Modifier = M
 
 @Composable
 private fun ActionCapsule(
-    label: String, onClick: () -> Unit, modifier: Modifier = Modifier, selected: Boolean = false, enabled: Boolean = true
+    label: String, onClick: () -> Unit, modifier: Modifier = Modifier, selected: Boolean = false, enabled: Boolean = true,
+    fillColor: Color? = null, icon: ImageVector? = null, minHeight: Dp = 35.dp
 ) {
     val atmosphere = LocalClockAtmosphere.current
     val interaction = remember { MutableInteractionSource() }
-    val fill by animateColorAsState(if (selected) atmosphere.accent else atmosphere.dial,
+    val fill by animateColorAsState(if (selected) Color(0xFF293529) else fillColor ?: Color(0xFFEDF0EE),
         spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "capsule fill")
     Box(modifier.springPress(interaction).clip(CircleShape).background(fill)
         .clickable(interaction, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick)
-        .heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
-        Text(label, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelLarge,
-            color = when { !enabled -> MaterialTheme.colorScheme.onSurfaceVariant; selected -> Color.White; else -> atmosphere.accent })
+        .heightIn(min = minHeight).padding(horizontal = 4.dp, vertical = 5.dp), contentAlignment = Alignment.Center) {
+        val tint = when {
+            !enabled -> MaterialTheme.colorScheme.onSurfaceVariant
+            selected -> Color.White
+            else -> atmosphere.accent
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) Icon(icon, null, Modifier.size(15.dp), tint = tint)
+            Text(label, textAlign = TextAlign.Center, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = tint)
+        }
     }
 }
 
@@ -731,25 +813,33 @@ private fun InstalledAppIcon(
 
 @Composable
 private fun UsageRow(
-    app: InstalledAppInfo, enabled: Boolean, duration: Long?, maxUsage: Long, period: String, rank: Int?,
+    app: InstalledAppInfo, enabled: Boolean, duration: Long?, maxUsage: Long, rank: Int?,
     onEdit: () -> Unit, onToggle: () -> Unit
 ) {
     val atmosphere = LocalClockAtmosphere.current
     val progress by animateFloatAsState(if (duration != null && maxUsage > 0) (duration.toFloat() / maxUsage).coerceIn(0f, 1f) else 0f,
         spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "usage duration")
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (rank != null) Text(rank.toString().padStart(2, '0'), color = atmosphere.accent,
-            fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelMedium)
-        InstalledAppIcon(app.packageName, app.appName, size = 40.dp)
-        Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "编辑${app.appName}规则", onClick = onEdit)
-            .heightIn(min = 48.dp).padding(vertical = 3.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(app.appName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            SecondaryText(if (duration == null) "时长不可用" else "$period ${UsageStatsHelper.formatDurationShort(duration)}")
-            if (duration != null) Box(Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(atmosphere.dial)) {
-                Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(3.dp).clip(CircleShape).background(atmosphere.accent))
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(7.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (rank != null) Text(rank.toString().padStart(2, '0'), Modifier.widthIn(min = 15.dp),
+            color = Color(0xFF677064), fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+        InstalledAppIcon(app.packageName, app.appName, size = 28.dp)
+        Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
+            .clickable(onClickLabel = "编辑${app.appName}规则", onClick = onEdit),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(app.appName, Modifier.weight(1f), fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (duration == null) "时长不可用" else UsageStatsHelper.formatDurationShort(duration),
+                    fontSize = 10.sp, color = Color(0xFF50584D))
+            }
+            if (duration != null) Box(Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Color(0xFFEDF0EB))) {
+                Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(3.dp)
+                    .clip(CircleShape).background(atmosphere.accent.copy(alpha = .7f)))
             }
         }
-        ActionCapsule(if (enabled) "解锁" else "锁定", onToggle, selected = enabled)
+        ActionCapsule(if (enabled) "解锁" else "锁定", onToggle, Modifier.widthIn(min = 44.dp),
+            selected = enabled, minHeight = 28.dp)
     }
 }
 
@@ -775,27 +865,35 @@ private fun QuickCategoryStrip(
     apps: Map<AppCategory, List<InstalledAppInfo>>, enabled: Set<String>, ready: Boolean,
     onOpen: (AppCategory) -> Unit, onToggle: (AppCategory) -> Unit
 ) {
-    val categories = listOf(AppCategory.VIDEO, AppCategory.GAME, AppCategory.NOVEL, AppCategory.SOCIAL)
-    val titles = listOf("视频", "游戏", "小说", "社交")
-    val icons = listOf(Icons.Outlined.VideoLibrary, Icons.Outlined.SportsEsports, Icons.AutoMirrored.Outlined.MenuBook, Icons.Outlined.Groups)
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val cardWidth = ((maxWidth - 24.dp) / 4).coerceAtLeast(74.dp)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            itemsIndexed(categories, key = { _, category -> category.name }) { index, category ->
-                val installed = apps[category].orEmpty()
-                val count = installed.count { it.packageName in enabled }
-                val allEnabled = installed.isNotEmpty() && installed.size == count
-                DashboardCard(Modifier.width(cardWidth), inset = 6.dp) {
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(
-                        enabled = ready, onClickLabel = "管理${titles[index]}分类") { onOpen(category) }.padding(vertical = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(icons[index], null, Modifier.size(21.dp), tint = LocalClockAtmosphere.current.accent)
-                        Text(titles[index], style = MaterialTheme.typography.titleMedium)
-                        SecondaryText(if (ready) "$count/${installed.size} 已锁" else "待扫描")
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        QuickCategory.entries.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEach { style ->
+                    val installed = apps[style.category].orEmpty()
+                    val count = installed.count { it.packageName in enabled }
+                    val allEnabled = installed.isNotEmpty() && installed.size == count
+                    Surface(Modifier.weight(1f), shape = RoundedCornerShape(20.dp), color = style.fill) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(34.dp).background(Color.White.copy(alpha = .62f), RoundedCornerShape(11.dp)),
+                                    contentAlignment = Alignment.Center) {
+                                    CategoryGlyph(style, style.ink, Modifier.size(19.dp))
+                                }
+                                Column {
+                                    Text(style.title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = style.ink)
+                                    Text(if (ready) "已锁 $count/${installed.size}" else "待扫描",
+                                        fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                ActionCapsule("管理 ›", { onOpen(style.category) }, Modifier.weight(1f),
+                                    enabled = ready, fillColor = Color.White.copy(alpha = .65f))
+                                ActionCapsule(if (allEnabled) "全解锁" else "全锁", { onToggle(style.category) },
+                                    Modifier.weight(1f), selected = allEnabled, enabled = ready && installed.isNotEmpty(),
+                                    fillColor = Color.White.copy(alpha = .65f))
+                            }
+                        }
                     }
-                    ActionCapsule("管理 ›", { onOpen(category) }, Modifier.fillMaxWidth(), enabled = ready)
-                    ActionCapsule(if (allEnabled) "全解锁" else "全锁", { onToggle(category) }, Modifier.fillMaxWidth(),
-                        selected = allEnabled, enabled = ready && installed.isNotEmpty())
                 }
             }
         }
@@ -844,12 +942,12 @@ private fun ScanError(onRetry: () -> Unit) {
 }
 
 @Composable
-private fun DashboardCard(modifier: Modifier = Modifier, inset: Dp = 18.dp, content: @Composable () -> Unit) {
+private fun DashboardCard(modifier: Modifier = Modifier, inset: Dp = 13.dp, content: @Composable () -> Unit) {
     Surface(
-        modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp),
+        modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(25.dp),
         color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp
     ) {
-        Column(Modifier.padding(inset), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+        Column(Modifier.padding(inset), verticalArrangement = Arrangement.spacedBy(4.dp)) { content() }
     }
 }
 
@@ -966,55 +1064,63 @@ private fun CategorySheet(
     }
     var duration by rememberSaveable(category) { mutableStateOf<Int?>(null) }
     val visibleSelection = apps.count { it.packageName in selected }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(category.displayName, style = MaterialTheme.typography.titleLarge)
-            SecondaryText(category.subtitle)
-            if (apps.isEmpty()) {
-                SecondaryText("本机没有安装这一分类的应用。")
-                TextButton(onClick = onDismiss) { Text("关闭") }
-            } else {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(enabled = visibleSelection < apps.size,
-                        onClick = { selected = ArrayList(apps.map { it.packageName }) }) { Text("全选") }
-                    TextButton(enabled = visibleSelection > 0,
-                        onClick = { selected = arrayListOf() }) { Text("全部取消") }
-                    Text("已选 $visibleSelection/${apps.size}", Modifier.padding(12.dp),
-                        style = MaterialTheme.typography.labelLarge)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFFF9FAF7),
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 19.dp, end = 19.dp, bottom = 22.dp)) {
+            item("header") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(category.displayName, Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = onDismiss) { Text("关闭") }
                 }
-                LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 320.dp)) {
-                    items(apps, key = { it.packageName }) { app ->
-                        val checked = app.packageName in selected
-                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
-                            value = checked, role = Role.Checkbox,
-                            onValueChange = { select ->
-                                selected = ArrayList(if (select) selected + app.packageName else selected - app.packageName)
-                            }
-                        ), verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = checked, onCheckedChange = null, modifier = Modifier.padding(end = 10.dp))
-                            InstalledAppIcon(app.packageName, app.appName, size = 34.dp)
-                            Box(Modifier.width(10.dp))
-                            Text(app.appName, style = MaterialTheme.typography.bodyLarge)
+                SecondaryText(if (apps.isEmpty()) "本机没有安装这一分类的应用。" else "勾选要锁定的应用，取消勾选即可解锁。")
+            }
+            if (apps.isNotEmpty()) {
+                item("selection") {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(enabled = visibleSelection < apps.size,
+                            onClick = { selected = ArrayList(apps.map { it.packageName }) }) { Text("全选") }
+                        TextButton(enabled = visibleSelection > 0,
+                            onClick = { selected = arrayListOf() }) { Text("全部取消") }
+                        Text("已选 $visibleSelection/${apps.size}", Modifier.padding(12.dp),
+                            style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+                items(apps, key = { it.packageName }) { app ->
+                    val checked = app.packageName in selected
+                    Row(Modifier.fillMaxWidth().heightIn(min = 38.dp).toggleable(
+                        value = checked, role = Role.Checkbox,
+                        onValueChange = { select ->
+                            selected = ArrayList(if (select) selected + app.packageName else selected - app.packageName)
                         }
-                        HorizontalDivider(color = CardOutline)
+                    ), horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                        InstalledAppIcon(app.packageName, app.appName, size = 28.dp)
+                        Text(app.appName, Modifier.weight(1f), fontSize = 12.sp)
+                        Checkbox(checked = checked, onCheckedChange = null)
+                    }
+                    HorizontalDivider(color = CardOutline)
+                }
+                item("duration") {
+                    Column(Modifier.padding(top = 11.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("单次允许时长", style = MaterialTheme.typography.titleMedium)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SessionPresets.forEach { (seconds, label) ->
+                                FilterChip(selected = duration == seconds, enabled = visibleSelection > 0,
+                                    onClick = { duration = if (duration == seconds) null else seconds }, label = { Text(label) })
+                            }
+                        }
+                        SecondaryText(when {
+                            visibleSelection == 0 -> "确认后移除此分类中已安装应用的规则。"
+                            duration == null -> "新规则默认 15 分钟，已有规则保留原时长。"
+                            else -> "所选时长会应用到所有已勾选的应用。"
+                        })
+                        PrimaryCapsule("应用勾选", { onConfirm(apps.filter { it.packageName in selected }, duration) },
+                            Modifier.fillMaxWidth())
                     }
                 }
-                Text("单次允许时长", style = MaterialTheme.typography.titleMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(15 to "15秒测试", 900 to "15分钟", 1800 to "30分钟").forEach { (seconds, label) ->
-                        FilterChip(selected = duration == seconds, enabled = visibleSelection > 0,
-                            onClick = { duration = if (duration == seconds) null else seconds }, label = { Text(label) })
-                    }
-                }
-                SecondaryText(when {
-                    visibleSelection == 0 -> "确认后移除此分类中已安装应用的规则。"
-                    duration == null -> "新规则默认 15 分钟；已有规则保留原时长。"
-                    else -> "所选时长会应用到所有已勾选的应用。"
-                })
-                PrimaryCapsule("确认同步", { onConfirm(apps.filter { it.packageName in selected }, duration) },
-                    Modifier.fillMaxWidth())
             }
         }
     }
@@ -1153,8 +1259,8 @@ private fun RuleEditorDialog(
                     Text("启用管控规则", Modifier.weight(1f))
                     DashboardSwitch(rule.enabled, { draft = rule.copy(enabled = it) }, "启用管控规则")
                 }
-                RuleStepper("单次允许时长", rule.singleSessionLimitSeconds, 15, 3_600, 15,
-                    listOf(15, 60, 300, 900, 1_800, 2_700), ::durationLabel, testPreset = 15
+                RuleStepper("单次允许时长", rule.singleSessionLimitSeconds, 0, 3_600, 15,
+                    SessionPresets.map { it.first }, ::durationLabel, presetLabels = SessionPresets.toMap()
                 ) { draft = rule.copy(singleSessionLimitSeconds = it) }
                 RuleStepper("锁定冷却时长", rule.cooldownSeconds, 30, 3_600, 30,
                     listOf(30, 300, 600, 900), ::durationLabel, testPreset = 30
@@ -1188,6 +1294,7 @@ private fun RuleStepper(
     presets: List<Int>,
     format: (Int) -> String,
     testPreset: Int? = null,
+    presetLabels: Map<Int, String> = emptyMap(),
     onChange: (Int) -> Unit
 ) {
     Column {
@@ -1197,7 +1304,7 @@ private fun RuleStepper(
                 FilterChip(
                     selected = value == preset,
                     onClick = { onChange(preset) },
-                    label = { Text(format(preset) + if (preset == testPreset) "(测试)" else "") }
+                    label = { Text(presetLabels[preset] ?: (format(preset) + if (preset == testPreset) "(测试)" else "")) }
                 )
             }
         }
@@ -1217,52 +1324,10 @@ private fun RuleStepper(
     }
 }
 
+private val SessionPresets = listOf(0 to "立即锁死（0秒）", 15 to "15秒测试", 900 to "15分钟", 1800 to "30分钟")
+
 private fun durationLabel(seconds: Int): String = when {
     seconds < 60 -> "${seconds}秒"
     seconds % 60 == 0 -> "${seconds / 60}分钟"
     else -> "${seconds / 60}分${seconds % 60}秒"
-}
-
-@Composable
-private fun LockPreview(onDismiss: () -> Unit) {
-    val target = 15
-    var taps by rememberSaveable { mutableStateOf(0) }
-    var seconds by rememberSaveable { mutableStateOf(5) }
-    LaunchedEffect(seconds) {
-        if (seconds > 0) {
-            delay(1_000L)
-            seconds--
-        }
-    }
-    val progress by animateFloatAsState(taps / target.toFloat(), spring(), label = "preview progress")
-    val released = taps >= target
-    val accent = if (released) ReadyGreen else ScheduleOrange
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(color = Color(0xFF0B0C10), contentColor = Color.White, modifier = Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                    Text(if (seconds > 0) "灵动岛预览" else "锁屏预览", style = MaterialTheme.typography.headlineLarge)
-                    Text("仅供体验，不影响规则与战绩", color = Color(0xFFA4A5AE))
-                    if (seconds > 0) {
-                        Surface(shape = CircleShape, color = Color(0xFF252731), contentColor = Color.White) {
-                            Text("◉  单次剩余  00:${twoDigits(seconds)}", Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                                fontFamily = FontFamily.Monospace)
-                        }
-                        TextButton(onClick = { seconds = 0 }) { Text("直接体验锁屏", color = Color.White) }
-                    } else {
-                        Box(Modifier.size(166.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxSize(),
-                                strokeWidth = 4.dp, color = accent, trackColor = Color(0xFF242731))
-                            Text(if (released) "10:00" else "02:00", fontFamily = FontFamily.Monospace,
-                                style = MaterialTheme.typography.headlineLarge)
-                        }
-                        Text(if (released) "预览已解锁" else "抖音 · 锁定冷却", color = accent)
-                        if (!released) PrimaryCapsule("求求你让我继续看（$taps/$target）", { taps++ })
-                    }
-                    TextButton(onClick = onDismiss) { Text("退出预览", color = Color.White) }
-                }
-            }
-        }
-    }
 }

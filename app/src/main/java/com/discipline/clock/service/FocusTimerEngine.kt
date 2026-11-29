@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 object FocusTimerEngine {
     private const val SYSTEM_UI_PACKAGE = "com.android.systemui"
     private const val LOCK_ACTIVITY = "com.discipline.clock.lock.LockActivity"
+    private const val LOCK_RETRY_DELAY_MS = 300L
     private const val TAG = "FocusTimerEngine"
     private val mainHandler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -31,6 +32,7 @@ object FocusTimerEngine {
     private var lastForegroundPackage: String? = null
     private var pausedForCheatDay = false
     private var timerJob: Job? = null
+    private var lockRetry: Runnable? = null
 
     fun onForegroundPackageChanged(context: Context, packageName: String) {
         val appContext = context.applicationContext
@@ -59,7 +61,10 @@ object FocusTimerEngine {
                 lock(appContext, rule, cooldownEnd, previous ?: ActiveSessionState())
                 return@onMain
             }
-            if (foregroundPackage == packageName && timerJob?.isActive == true) return@onMain
+            val current = RuleStorage.activeSession.value
+            if (foregroundPackage == packageName && timerJob?.isActive == true &&
+                (rule.singleSessionLimitSeconds > 0 || current.isBegBonusMode)
+            ) return@onMain
 
             cancelTimer()
             foregroundPackage = packageName
@@ -70,7 +75,11 @@ object FocusTimerEngine {
                 limitSeconds = (bonus ?: rule.singleSessionLimitSeconds).coerceAtLeast(0),
                 isBegBonusMode = bonus != null
             )
-            startTimer(appContext, packageName, initial)
+            if (rule.singleSessionLimitSeconds <= 0 && !initial.isBegBonusMode) {
+                startCooldownAndLock(appContext, rule, initial)
+            } else {
+                startTimer(appContext, packageName, initial)
+            }
         }
     }
 
@@ -128,9 +137,10 @@ object FocusTimerEngine {
                     clearSession()
                     return@launch
                 }
-                if (state.elapsedSeconds >= state.limitSeconds) {
-                    val cooldownEnd = RuleStorage.startCooldown(context, packageName, rule.cooldownSeconds)
-                    lock(context, rule, cooldownEnd, state)
+                if (state.elapsedSeconds >= state.limitSeconds ||
+                    (rule.singleSessionLimitSeconds <= 0 && !state.isBegBonusMode)
+                ) {
+                    startCooldownAndLock(context, rule, state)
                     return@launch
                 }
 
@@ -146,6 +156,11 @@ object FocusTimerEngine {
                 state = state.copy(elapsedSeconds = state.elapsedSeconds + 1)
             }
         }
+    }
+
+    private fun startCooldownAndLock(context: Context, rule: AppRule, state: ActiveSessionState) {
+        val cooldownEnd = RuleStorage.startCooldown(context, rule.packageName, rule.cooldownSeconds)
+        lock(context, rule, cooldownEnd, state)
     }
 
     private fun lock(context: Context, rule: AppRule, cooldownEnd: Long, previous: ActiveSessionState) {
@@ -168,12 +183,39 @@ object FocusTimerEngine {
             .putExtra(LockIntentExtras.EXTRA_BEG_TAP_TARGET, RuleStorage.getRequiredBegTaps(rule))
             .putExtra(LockIntentExtras.EXTRA_BEG_BONUS_SECONDS, rule.begBonusSeconds)
             .putExtra(LockIntentExtras.EXTRA_TODAY_BEG_COUNT, RuleStorage.getTodayBegCount(rule.packageName))
-        try {
+        val service = FocusAccessibilityService.connectedInstance
+        if (!launchLockActivity(service ?: context, intent) && service != null) {
+            launchLockActivity(context, intent)
+        }
+        if (service != null) {
+            lockRetry?.let(mainHandler::removeCallbacks)
+            val retry = Runnable {
+                lockRetry = null
+                if (FocusAccessibilityService.connectedInstance === service &&
+                    RuleStorage.masterEnabled.value && RuleStorage.getRule(rule.packageName) != null &&
+                    RuleStorage.getCooldownEndMs(rule.packageName) == cooldownEnd &&
+                    cooldownEnd > System.currentTimeMillis() &&
+                    service.activeWindowPackage() == rule.packageName &&
+                    !checkAutoUnlock(context) && !checkCheatDay()
+                ) {
+                    launchLockActivity(service, intent)
+                }
+            }
+            lockRetry = retry
+            mainHandler.postDelayed(retry, LOCK_RETRY_DELAY_MS)
+        }
+    }
+
+    private fun launchLockActivity(context: Context, intent: Intent): Boolean {
+        return try {
             context.startActivity(intent)
+            true
         } catch (error: ActivityNotFoundException) {
             Log.w(TAG, "Lock activity is unavailable", error)
+            false
         } catch (error: SecurityException) {
             Log.w(TAG, "Unable to start the lock activity", error)
+            false
         }
     }
 
@@ -187,6 +229,8 @@ object FocusTimerEngine {
     private fun cancelTimer() {
         timerJob?.cancel()
         timerJob = null
+        lockRetry?.let(mainHandler::removeCallbacks)
+        lockRetry = null
     }
 
     private fun onMain(action: () -> Unit) {

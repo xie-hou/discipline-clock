@@ -16,19 +16,33 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-internal val CanvasGray = Color(0xFFF5F5F7)
-internal val CardOutline = Color(0xFFE8E8ED)
-internal val ReadyGreen = Color(0xFF34C759)
+internal val CanvasGray = Color(0xFFF6F6F9)
+internal val CardOutline = Color(0xFFE2E7DF)
+internal val ReadyGreen = Color(0xFF4DA65D)
 internal val ScheduleOrange = Color(0xFFFF9500)
 internal data class ClockAtmosphere(val top: Color, val bottom: Color, val dial: Color, val accent: Color)
 
-private val Everyday = ClockAtmosphere(Color(0xFFF6F6F9), Color(0xFFECEEF3), Color(0xFFEFF1F5), Color(0xFF385671))
-private val Champagne = ClockAtmosphere(Color(0xFFFDF8F0), Color(0xFFF7EFE2), Color(0xFFF9EAD0), Color(0xFF85551F))
+private val Everyday = ClockAtmosphere(Color(0xFFF6F6F9), Color(0xFFECEEF3), Color(0xFFE5EEE4), Color(0xFF3E6447))
+private val Champagne = ClockAtmosphere(Color(0xFFFDF8F0), Color(0xFFF7EFE2), Color(0xFFF7E8CC), Color(0xFF89511E))
 internal val LocalClockAtmosphere = compositionLocalOf { Everyday }
 
-private val Ink = Color(0xFF1D1D1F)
+internal class ClockFacePalette(
+    val paper: Color, val accent: Color, val label: Color, val secondary: Color,
+    val tertiary: Color, val track: Color
+) {
+    val ink = Color(0xFF282624)
+    val muted = Color(0xFF6E655C)
+}
+
+private val EverydayFace = ClockFacePalette(Color(0xFFFFFAF3), Color(0xFFCF741F), Color(0xFF8A4516),
+    Color(0xFF87522D), Color(0xFF59514A), Color(0xFFEAE1D6))
+private val ChampagneFace = ClockFacePalette(Color(0xFFFFF6E5), Color(0xFFC39957), Color(0xFF76501F),
+    Color(0xFF9C7541), Color(0xFF755A36), Color(0xFFEEE0C8))
+internal val LocalClockFacePalette = compositionLocalOf { EverydayFace }
+
+private val Ink = Color(0xFF222622)
 private val DisciplineColors = lightColorScheme(
-    primary = Color(0xFF007AFF),
+    primary = Color(0xFF3E6447),
     onPrimary = Color.White,
     primaryContainer = Color(0xFFEAF3FF),
     onPrimaryContainer = Color(0xFF0054AA),
@@ -47,7 +61,7 @@ private val DisciplineColors = lightColorScheme(
     surface = Color.White,
     onSurface = Ink,
     surfaceVariant = CanvasGray,
-    onSurfaceVariant = Color(0xFF68686E),
+    onSurfaceVariant = Color(0xFF62695E),
     outline = Color(0xFF86868B),
     outlineVariant = CardOutline,
     surfaceTint = Color.Transparent
@@ -56,10 +70,10 @@ private val DisciplineColors = lightColorScheme(
 private val DisciplineTypography = Typography(
     headlineLarge = TextStyle(
         fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold,
-        fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = (-0.6).sp
+        fontSize = 29.sp, lineHeight = 34.sp, letterSpacing = (-1.4).sp
     ),
     titleLarge = TextStyle(fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 28.sp),
-    titleMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 17.sp, lineHeight = 24.sp)
+    titleMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp)
 )
 
 @Composable
@@ -70,7 +84,10 @@ fun DisciplineClockTheme(cheatDay: Boolean = false, content: @Composable () -> U
     val bottom by animateColorAsState(target.bottom, motion, label = "canvas bottom")
     val dial by animateColorAsState(target.dial, motion, label = "dial")
     val accent by animateColorAsState(target.accent, motion, label = "accent")
-    CompositionLocalProvider(LocalClockAtmosphere provides ClockAtmosphere(top, bottom, dial, accent)) {
+    CompositionLocalProvider(
+        LocalClockAtmosphere provides ClockAtmosphere(top, bottom, dial, accent),
+        LocalClockFacePalette provides if (cheatDay) ChampagneFace else EverydayFace
+    ) {
         MaterialTheme(
             colorScheme = DisciplineColors.copy(primary = accent, background = top, surfaceVariant = dial),
             typography = DisciplineTypography,
