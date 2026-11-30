@@ -9,6 +9,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.SideEffect
 import com.discipline.clock.data.RuleStorage
 import com.discipline.clock.service.MonitorForegroundService
 import com.discipline.clock.ui.MainScreen
@@ -35,6 +38,12 @@ class MainActivity : ComponentActivity() {
         remaining = savedInstanceState?.getStringArrayList("permission_remaining").orEmpty().map(Permission::valueOf)
         refreshPermissions()
         setContent {
+            val skin by RuleStorage.skinIndex.collectAsState()
+            SideEffect {
+                val bars = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+                bars.isAppearanceLightStatusBars = skin != 1
+                bars.isAppearanceLightNavigationBars = skin != 1
+            }
             MainScreen(missingPermissions.value, pending.value, ::startPermissionFlow)
         }
     }

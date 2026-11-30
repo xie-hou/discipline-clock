@@ -20,3 +20,7 @@ Thumbs.db
 captures/
 .externalNativeBuild/
 .cxx/
+
+# Local project skills
+.agents/
+skills-lock.json

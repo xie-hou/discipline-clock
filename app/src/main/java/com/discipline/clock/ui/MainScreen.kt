@@ -3,11 +3,7 @@ package com.discipline.clock.ui
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
-import android.graphics.RenderEffect
-import android.graphics.RenderNode
-import android.graphics.Shader
 import android.os.Build
-import androidx.annotation.RequiresApi
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -92,6 +88,9 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableFloatStateOf
+import dev.chrisbanes.haze.HazeState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -116,13 +115,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.contentDescription
@@ -194,6 +191,7 @@ fun MainScreen(
         sound = !sound
         soundPreferences.edit().putBoolean("mechanical_sound", sound).apply()
     }
+    val skinIndex by RuleStorage.skinIndex.collectAsState()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val masterEnabled by RuleStorage.masterEnabled.collectAsState()
     val activeSession by RuleStorage.activeSession.collectAsState()
@@ -304,19 +302,22 @@ fun MainScreen(
         notify(if (!allEnabled && (!masterEnabled || cheatDay)) "$notice；${inactiveRuleNotice(cheatDay)}" else notice)
     }
 
-    DisciplineClockTheme(cheatDay) {
+    DisciplineClockTheme(cheatDay, skinIndex) {
         val atmosphere = LocalClockAtmosphere.current
         val updater = rememberUpdateAction(notify)
         val configuration = LocalConfiguration.current
         val pageInset = if (configuration.screenWidthDp <= 465) 14.dp else 20.dp
         val faceHeight = if (configuration.screenHeightDp <= 600) 112.dp
             else (configuration.screenHeightDp - 465).coerceIn(148, 222).dp
-        val glass = remember { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) GlassBackdrop() else null }
+        val haze = remember { HazeState() }
+        val fieldShift = remember { mutableFloatStateOf(0f) }
+        CompositionLocalProvider(LocalLiquidHaze provides haze, LocalFieldShift provides fieldShift) {
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(atmosphere.top, atmosphere.bottom)))) {
+            LiquidField(haze, tab.ordinal.toFloat())
             AnimatedContent(
                 targetState = tab,
                 contentAlignment = Alignment.TopCenter,
-                modifier = Modifier.fillMaxSize().recordGlassSource(glass),
+                modifier = Modifier.fillMaxSize(),
                 transitionSpec = {
                     val direction = if (targetState.ordinal > initialState.ordinal) 1 else -1
                     val enter = fadeIn(tween(200, delayMillis = 45)) + slideInHorizontally(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) { it / 9 * direction }
@@ -331,12 +332,13 @@ fun MainScreen(
                     contentPadding = PaddingValues(start = pageInset, end = pageInset, top = 8.dp, bottom = 78.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    when (page) {
-                        ClockTab.DIAL -> {
                             item("brand") {
                                 BrandHeader(now, missingPermissions, masterEnabled, serviceRunning, cheatDay,
-                                    onOpenPermission, { tab = ClockTab.SETTINGS })
+                                    onOpenPermission, previewLock)
+                                SkinSelector(skinIndex) { RuleStorage.setSkinIndex(context, it) }
                             }
+                    when (page) {
+                        ClockTab.DIAL -> {
                             item("hero") {
                                 DialHero(now, resumed && tab == ClockTab.DIAL, masterEnabled, cheatDay,
                                     activeSession, apps.sumOf { todayUsage[it.packageName] ?: 0L },
@@ -422,6 +424,11 @@ fun MainScreen(
                                     }
                                 }
                             }
+                            item("inline unlock wheel") { InlineUnlockWheel(schedule, sound) { hour, minute ->
+                                RuleStorage.setAutoUnlockSchedule(context, true, hour, minute)
+                                MonitorForegroundService.start(context)
+                                notify("已设定自动完全解锁时间")
+                            } }
                             item("cheat") { CheatDayCard(cheat, today, cheatDay,
                                 { RuleStorage.toggleWeeklyCheatDay(context, it) }, { RuleStorage.setTodayOneOffCheatDay(context, it) }) }
                             item("schedule") { ScheduleCard(schedule, today, { pickingTime = true }) { enabled ->
@@ -444,8 +451,9 @@ fun MainScreen(
             Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 19.dp, end = 19.dp, bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 SnackbarHost(snackbar)
-                FloatingTabs(tab, glass) { tab = it }
+                FloatingTabs(tab) { tab = it }
             }
+        }
         }
         if (showGuardPrompt) {
             AlertDialog(
@@ -520,16 +528,18 @@ private fun BrandHeader(
         else -> "守护待启动"
     }
     val tint = if (permission != null) Color(0xFF794500) else LocalClockAtmosphere.current.accent
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp),
-        verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxWidth().liquidGlass(24.dp).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("分寸 · 专注时钟", fontSize = 22.sp, lineHeight = 26.sp,
                 letterSpacing = (-1.1).sp, fontWeight = FontWeight.Bold)
             Text(now.format(HeaderDate), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Row(Modifier.widthIn(max = 166.dp).clip(CircleShape)
-            .background(if (permission != null) Color(0xFFFFE3B2) else Color.White.copy(alpha = .67f))
-            .clickable(role = Role.Button) { if (permission != null) onPermission(permission) else onSettings() }
+        TextButton(onClick = onSettings) { Text("体验锁屏 ↗", fontSize = 11.sp) }
+        }
+        Row(Modifier.fillMaxWidth().clip(CircleShape)
+            .background(if (permission != null) Color(0xFFFFE3B2) else Color.White.copy(alpha = .14f))
+            .clickable(role = Role.Button) { if (permission != null) onPermission(permission) else Unit }
             .padding(horizontal = 8.dp, vertical = 7.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             GuardDot(active, when {
@@ -550,7 +560,7 @@ private fun DialHero(
 ) {
     val palette = LocalClockFacePalette.current
     val consumption = if (usageAvailable) (usageMillis / 28800000f).coerceIn(0f, 1f) else null
-    Surface(shape = RoundedCornerShape(29.dp), color = palette.paper) {
+    Surface(modifier = Modifier.liquidGlass(29.dp), shape = RoundedCornerShape(29.dp), color = Color.Transparent) {
         Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 11.dp)) {
             ClockFaces(now, animate, cheatDay, consumption, managedRatio, faceHeight, sound, onToggleSound)
             HorizontalDivider(color = palette.track)
@@ -598,21 +608,21 @@ private fun CategoryGlyph(style: QuickCategory, color: Color, modifier: Modifier
 private fun HomeQuickLocks(apps: Map<AppCategory, List<InstalledAppInfo>>, enabled: Set<String>, ready: Boolean, onToggle: (AppCategory) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Text("首页一键速锁", Modifier.padding(start = 2.dp), fontSize = 11.sp,
-            fontWeight = FontWeight.Bold, color = Color(0xFF475546))
+            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             QuickCategory.entries.forEach { style ->
                 val installed = apps[style.category].orEmpty()
                 val locked = installed.isNotEmpty() && installed.all { it.packageName in enabled }
                 val available = ready && installed.isNotEmpty()
-                val tint = if (locked) Color.White else style.ink.copy(alpha = if (available) 1f else .62f)
-                Row(Modifier.weight(1f).clip(RoundedCornerShape(19.dp))
-                    .background(if (locked) Color(0xFF293529) else style.fill)
+                val tint = if (locked) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = if (available) 1f else .62f)
+                Column(Modifier.weight(1f).liquidGlass(22.dp)
+                    .background(if (locked) LocalClockAtmosphere.current.accent.copy(alpha = .24f) else Color.Transparent)
                     .border(1.dp, Color(0x20344434), RoundedCornerShape(19.dp))
                     .clickable(enabled = available, role = Role.Button) { onToggle(style.category) }
-                    .heightIn(min = 35.dp).padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    CategoryGlyph(style, tint, Modifier.size(13.dp))
+                    .heightIn(min = 88.dp).padding(vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    CategoryGlyph(style, tint, Modifier.size(25.dp))
                     Text((if (locked) "解锁" else "锁") + style.title, color = tint, fontSize = 11.sp,
                         fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 }
@@ -635,86 +645,26 @@ private fun GuardDot(breathing: Boolean, color: Color) {
 }
 
 @Composable
-private fun FloatingTabs(active: ClockTab, glass: GlassBackdrop?, onSelect: (ClockTab) -> Unit) {
+private fun FloatingTabs(active: ClockTab, onSelect: (ClockTab) -> Unit) {
     val atmosphere = LocalClockAtmosphere.current
     val shape = RoundedCornerShape(24.dp)
-    Surface(Modifier.widthIn(max = 332.dp).fillMaxWidth(), shape = shape, color = Color.Transparent,
-        shadowElevation = 10.dp, border = BorderStroke(1.dp, Color.White.copy(alpha = 0.88f))) {
-        Row(Modifier.paintGlass(glass).background(Brush.verticalGradient(listOf(Color.White.copy(alpha = if (glass == null) 0.94f else 0.84f),
-            atmosphere.top.copy(alpha = if (glass == null) 0.82f else 0.72f)))).padding(5.dp).selectableGroup()) {
+    Surface(Modifier.widthIn(max = 332.dp).fillMaxWidth().liquidGlass(28.dp), shape = shape, color = Color.Transparent,
+        shadowElevation = 0.dp) {
+        Row(Modifier.padding(5.dp).selectableGroup()) {
             ClockTab.entries.forEach { tab ->
                 val selected = tab == active
                 val interaction = remember { MutableInteractionSource() }
-                val tint by animateColorAsState(if (selected) Color.White else Color(0xFF565E55), label = "tab tint")
-                val fill by animateColorAsState(if (selected) Color(0xFF283128) else Color.Transparent,
+                val tint by animateColorAsState(if (selected) MaterialTheme.colorScheme.onPrimary else atmosphere.accent, label = "tab tint")
+                val fill by animateColorAsState(if (selected) atmosphere.accent else Color.Transparent,
                     spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "tab selection")
                 Column(Modifier.weight(1f).springPress(interaction).clip(CircleShape).background(fill)
                     .selectable(selected, interaction, LocalIndication.current, role = Role.Tab) { onSelect(tab) }
-                    .padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    .heightIn(min = 48.dp).padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(tab.icon, null, Modifier.size(17.dp), tint = tint)
                     Text(tab.title, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = tint)
                 }
             }
         }
-    }
-}
-
-@RequiresApi(Build.VERSION_CODES.S)
-private class GlassBackdrop {
-    val source = RenderNode("Clock tab content")
-    val blur = RenderNode("Clock tabs backdrop")
-    var sourceOrigin by mutableStateOf(Offset.Zero)
-    var barOrigin by mutableStateOf(Offset.Zero)
-    var blurRadius = 0f
-}
-
-private fun Modifier.recordGlassSource(glass: GlassBackdrop?): Modifier {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || glass == null) return this
-    return onGloballyPositioned { glass.sourceOrigin = it.positionInRoot() }.drawWithContent {
-        val original = drawContext.canvas
-        val width = size.width.roundToInt()
-        val height = size.height.roundToInt()
-        if (!original.nativeCanvas.isHardwareAccelerated || width <= 0 || height <= 0) {
-            drawContent()
-        } else {
-            glass.source.setPosition(0, 0, width, height)
-            val recording = glass.source.beginRecording()
-            try {
-                drawContext.canvas = androidx.compose.ui.graphics.Canvas(recording)
-                drawContent()
-            } finally {
-                drawContext.canvas = original
-                glass.source.endRecording()
-            }
-            original.nativeCanvas.drawRenderNode(glass.source)
-        }
-    }
-}
-
-private fun Modifier.paintGlass(glass: GlassBackdrop?): Modifier {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || glass == null) return this
-    return onGloballyPositioned { glass.barOrigin = it.positionInRoot() }.drawWithContent {
-        val canvas = drawContext.canvas.nativeCanvas
-        val width = size.width.roundToInt()
-        val height = size.height.roundToInt()
-        val offset = glass.sourceOrigin - glass.barOrigin
-        if (canvas.isHardwareAccelerated && glass.source.hasDisplayList() && width > 0 && height > 0) {
-            val radius = 13.dp.toPx()
-            if (radius != glass.blurRadius) {
-                glass.blur.setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP))
-                glass.blurRadius = radius
-            }
-            glass.blur.setPosition(0, 0, width, height)
-            val recording = glass.blur.beginRecording()
-            try {
-                recording.translate(offset.x, offset.y)
-                recording.drawRenderNode(glass.source)
-            } finally {
-                glass.blur.endRecording()
-            }
-            canvas.drawRenderNode(glass.blur)
-        }
-        drawContent()
     }
 }
 
@@ -743,7 +693,7 @@ private fun ActionCapsule(
     val interaction = remember { MutableInteractionSource() }
     val fill by animateColorAsState(if (selected) Color(0xFF293529) else fillColor ?: Color(0xFFEDF0EE),
         spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "capsule fill")
-    Box(modifier.springPress(interaction).clip(CircleShape).background(fill)
+    Box(modifier.springPress(interaction).liquidGlass(28.dp).background(if (selected) atmosphere.accent.copy(alpha = .6f) else Color.Transparent)
         .clickable(interaction, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick)
         .heightIn(min = minHeight).padding(horizontal = 4.dp, vertical = 5.dp), contentAlignment = Alignment.Center) {
         val tint = when {
@@ -822,7 +772,7 @@ private fun UsageRow(
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(7.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (rank != null) Text(rank.toString().padStart(2, '0'), Modifier.widthIn(min = 15.dp),
-            color = Color(0xFF677064), fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+            color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
         InstalledAppIcon(app.packageName, app.appName, size = 28.dp)
         Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
             .clickable(onClickLabel = "编辑${app.appName}规则", onClick = onEdit),
@@ -831,21 +781,21 @@ private fun UsageRow(
                 val rule = RuleStorage.getRule(app.packageName)
                 Text(if (rule?.singleSessionLimitSeconds == 0) "立即阻断（点开即锁）"
                     else "单次限时 ${durationLabel(rule?.singleSessionLimitSeconds ?: 0)}",
-                    fontSize = 10.sp, color = Color(0xFF50584D))
+                    fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(app.appName, Modifier.weight(1f), fontSize = 11.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(if (duration == null) "时长不可用" else UsageStatsHelper.formatDurationShort(duration),
-                    fontSize = 10.sp, color = Color(0xFF50584D))
+                    fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (duration != null) Box(Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Color(0xFFEDF0EB))) {
                 Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(3.dp)
                     .clip(CircleShape).background(atmosphere.accent.copy(alpha = .7f)))
             }
         }
-        ActionCapsule(if (enabled) "解锁" else "锁定", onToggle, Modifier.widthIn(min = 44.dp),
-            selected = enabled, minHeight = 28.dp)
+        Checkbox(checked = enabled, onCheckedChange = { onToggle() },
+            modifier = Modifier.size(48.dp).semantics { contentDescription = "锁定${app.appName}，取消即单独解锁" })
     }
 }
 
@@ -857,7 +807,7 @@ private fun RankingSelector(active: Ranking, onSelect: (Ranking) -> Unit) {
             val interaction = remember { MutableInteractionSource() }
             val selected = active == option
             Box(Modifier.weight(1f).springPress(interaction).clip(CircleShape)
-                .background(if (selected) Color.White else Color.Transparent)
+                .background(if (selected) atmosphere.accent.copy(alpha = .16f) else Color.Transparent)
                 .selectable(selected, interaction, LocalIndication.current, role = Role.Tab) { onSelect(option) }
                 .heightIn(min = 48.dp).padding(horizontal = 3.dp), contentAlignment = Alignment.Center) {
                 Text(option.title, textAlign = TextAlign.Center, color = atmosphere.accent, style = MaterialTheme.typography.labelMedium)
@@ -878,15 +828,15 @@ private fun QuickCategoryStrip(
                     val installed = apps[style.category].orEmpty()
                     val count = installed.count { it.packageName in enabled }
                     val allEnabled = installed.isNotEmpty() && installed.size == count
-                    Surface(Modifier.weight(1f), shape = RoundedCornerShape(20.dp), color = style.fill) {
-                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(Modifier.weight(1f).liquidGlass(24.dp), shape = RoundedCornerShape(24.dp), color = Color.Transparent) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.size(34.dp).background(Color.White.copy(alpha = .62f), RoundedCornerShape(11.dp)),
                                     contentAlignment = Alignment.Center) {
                                     CategoryGlyph(style, style.ink, Modifier.size(19.dp))
                                 }
                                 Column {
-                                    Text(style.title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = style.ink)
+                                    Text(style.title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                                     Text(if (ready) "已锁 $count/${installed.size}" else "待扫描",
                                         fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
@@ -950,8 +900,8 @@ private fun ScanError(onRetry: () -> Unit) {
 @Composable
 private fun DashboardCard(modifier: Modifier = Modifier, inset: Dp = 13.dp, content: @Composable () -> Unit) {
     Surface(
-        modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(25.dp),
-        color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp
+        modifier = modifier.fillMaxWidth().liquidGlass(), shape = RoundedCornerShape(25.dp),
+        color = Color.Transparent
     ) {
         Column(Modifier.padding(inset), verticalArrangement = Arrangement.spacedBy(4.dp)) { content() }
     }
@@ -1013,6 +963,7 @@ private fun PermissionsCard(missing: List<Permission>, pending: Permission?, onO
                 else Icon(Icons.Outlined.CheckCircleOutline, "已开启", Modifier.size(22.dp), tint = Color(0xFF176731))
             }
         }
+        SecondaryText("开启无障碍后，可以划掉主界面卡片，守护仍在纯后台省电运行。请同时允许后台运行与自启动。")
         SecondaryText("如果切到后台后守护停止，请在系统电池设置中允许后台运行；部分手机还需要允许自启动。")
     }
 }
@@ -1337,4 +1288,13 @@ private fun durationLabel(seconds: Int): String = when {
     seconds < 60 -> "${seconds}秒"
     seconds % 60 == 0 -> "${seconds / 60}分钟"
     else -> "${seconds / 60}分${seconds % 60}秒"
+}
+
+@Composable
+private fun SkinSelector(selected: Int, onSelect: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        LiquidSkins.forEachIndexed { index, skin ->
+            ActionCapsule(if (index == 0) "光学玻璃" else skin.name, { onSelect(index) }, Modifier.weight(1f), selected = selected == index, minHeight = 44.dp)
+        }
+    }
 }

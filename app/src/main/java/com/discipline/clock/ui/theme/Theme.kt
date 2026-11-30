@@ -6,6 +6,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
+import com.discipline.clock.ui.LiquidSkins
+import com.discipline.clock.ui.LocalLiquidSkin
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -30,8 +32,8 @@ internal class ClockFacePalette(
     val paper: Color, val accent: Color, val label: Color, val secondary: Color,
     val tertiary: Color, val track: Color
 ) {
-    val ink = Color(0xFF282624)
-    val muted = Color(0xFF6E655C)
+    val ink = label
+    val muted = secondary
 }
 
 private val EverydayFace = ClockFacePalette(Color(0xFFFFFAF3), Color(0xFFCF741F), Color(0xFF8A4516),
@@ -77,19 +79,21 @@ private val DisciplineTypography = Typography(
 )
 
 @Composable
-fun DisciplineClockTheme(cheatDay: Boolean = false, content: @Composable () -> Unit) {
-    val target = if (cheatDay) Champagne else Everyday
+fun DisciplineClockTheme(cheatDay: Boolean = false, skinIndex: Int = 0, content: @Composable () -> Unit) {
+    val skin = LiquidSkins[skinIndex.coerceIn(0, 3)]
+    val target = ClockAtmosphere(skin.base, skin.base, skin.base.copy(alpha = .20f), skin.accent)
     val motion = spring<Color>(dampingRatio = Spring.DampingRatioMediumBouncy)
     val top by animateColorAsState(target.top, motion, label = "canvas top")
     val bottom by animateColorAsState(target.bottom, motion, label = "canvas bottom")
     val dial by animateColorAsState(target.dial, motion, label = "dial")
     val accent by animateColorAsState(target.accent, motion, label = "accent")
     CompositionLocalProvider(
+        LocalLiquidSkin provides skin,
         LocalClockAtmosphere provides ClockAtmosphere(top, bottom, dial, accent),
-        LocalClockFacePalette provides if (cheatDay) ChampagneFace else EverydayFace
+        LocalClockFacePalette provides ClockFacePalette(skin.base, skin.accent, skin.ink, skin.ink.copy(alpha = .75f), skin.ink, skin.accent.copy(alpha = .12f))
     ) {
         MaterialTheme(
-            colorScheme = DisciplineColors.copy(primary = accent, background = top, surfaceVariant = dial),
+            colorScheme = DisciplineColors.copy(primary = accent, background = top, surfaceVariant = dial, surface = skin.base, onSurface = skin.ink, onBackground = skin.ink, onSurfaceVariant = skin.ink.copy(alpha = .75f), onPrimary = skin.base),
             typography = DisciplineTypography,
             content = content
         )

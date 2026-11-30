@@ -33,6 +33,7 @@ object RuleStorage {
     private const val KEY_AUTO_UNLOCK_TARGET_MS = "auto_unlock_target_ms"
     private const val KEY_CHEAT_WEEKLY_DAYS = "cheat_weekly_days"
     private const val KEY_CHEAT_ONEOFF_DATE = "cheat_oneoff_date"
+    private const val KEY_SKIN_INDEX = "skin_index"
     private const val KEY_CLOCK_FACE_INDEX = "clock_face_index"
 
     @Volatile
@@ -56,6 +57,9 @@ object RuleStorage {
 
     private val _cheatDayConfig = MutableStateFlow(CheatDayConfig())
     val cheatDayConfig: StateFlow<CheatDayConfig> = _cheatDayConfig.asStateFlow()
+
+    private val _skinIndex = MutableStateFlow(0)
+    val skinIndex: StateFlow<Int> = _skinIndex.asStateFlow()
 
     private val _clockFaceIndex = MutableStateFlow(0)
     val clockFaceIndex: StateFlow<Int> = _clockFaceIndex.asStateFlow()
@@ -100,6 +104,7 @@ object RuleStorage {
             weeklyDays = savedWeekly,
             oneOffDateKey = savedOneOff
         )
+        _skinIndex.value = prefs.getInt(KEY_SKIN_INDEX, 0).coerceIn(0, 3)
         _clockFaceIndex.value = prefs.getInt(KEY_CLOCK_FACE_INDEX, 0).coerceIn(0, 3)
 
         // Load rules
@@ -281,6 +286,15 @@ object RuleStorage {
         saveCooldownsLocked()
         saveBonusesLocked()
         return true
+    }
+
+    /** Skins: optical liquid glass, black gold, porcelain jade, warm champagne. */
+    @Synchronized
+    fun setSkinIndex(context: Context, index: Int) {
+        ensureInit(context)
+        val safe = index.coerceIn(0, 3)
+        _skinIndex.value = safe
+        prefs.edit().putInt(KEY_SKIN_INDEX, safe).apply()
     }
 
     fun setClockFaceIndex(context: Context, index: Int) {

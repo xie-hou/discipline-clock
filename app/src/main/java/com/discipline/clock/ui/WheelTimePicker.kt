@@ -41,7 +41,7 @@ internal fun ScheduleTimeSheet(schedule: AutoUnlockSchedule, now: LocalTime, sou
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
-        containerColor = Color(0xFFFBFCF3),
+        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = .94f),
         scrimColor = Color(0x4B252B25)
     ) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
@@ -90,6 +90,7 @@ internal fun ScheduleTimeSheet(schedule: AutoUnlockSchedule, now: LocalTime, sou
 @Composable
 private fun TimeWheel(count: Int, state: LazyListState, label: String, sound: Boolean, modifier: Modifier, onSelect: (Int) -> Unit) {
     val view = LocalView.current
+    val audio = remember(view) { view.context.getSystemService(android.media.AudioManager::class.java) }
     val currentOnSelect by rememberUpdatedState(onSelect)
     val currentSound by rememberUpdatedState(sound)
     // Padding places both endpoints exactly at the viewport centre, with no sentinel rows.
@@ -104,7 +105,7 @@ private fun TimeWheel(count: Int, state: LazyListState, label: String, sound: Bo
             currentOnSelect(index)
             if (previous != index) {
                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                if (currentSound) view.playSoundEffect(SoundEffectConstants.CLICK)
+                if (currentSound) audio?.playSoundEffect(android.media.AudioManager.FX_KEY_CLICK, .12f)
                 previous = index
             }
         }
@@ -120,8 +121,30 @@ private fun TimeWheel(count: Int, state: LazyListState, label: String, sound: Bo
                 scaleX = (1f - distance * .09f).coerceAtLeast(.72f); scaleY = scaleX
                 rotationX = (distance * 8f).coerceAtMost(18f)
             }, contentAlignment = Alignment.Center) {
-                Text(value.toString().padStart(2, '0'), fontSize = 21.sp, color = Color(0xFF273329), fontFamily = FontFamily.Monospace)
+                Text(value.toString().padStart(2, '0'), fontSize = 21.sp, color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace)
             }
         }
+    }
+}
+
+@Composable
+internal fun InlineUnlockWheel(schedule: AutoUnlockSchedule, sound: Boolean, onSave: (Int, Int) -> Unit) {
+    val hours = rememberLazyListState(schedule.hour)
+    val minutes = rememberLazyListState(schedule.minute)
+    var hour by remember(schedule.hour) { mutableIntStateOf(schedule.hour) }
+    var minute by remember(schedule.minute) { mutableIntStateOf(schedule.minute) }
+    Column(Modifier.fillMaxWidth().liquidGlass().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("定时全解锁", style = MaterialTheme.typography.titleLarge)
+        Text("上下拨动表冠 · 吸附到整分后确认", style = MaterialTheme.typography.bodySmall)
+        Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(40.dp).liquidGlass(12.dp))
+            Row(Modifier.fillMaxWidth().height(160.dp), verticalAlignment = Alignment.CenterVertically) {
+                TimeWheel(24, hours, "时间", sound, Modifier.weight(1f)) { hour = it }
+                Text(":", fontSize = 24.sp)
+                TimeWheel(60, minutes, "时间", sound, Modifier.weight(1f)) { minute = it }
+            }
+        }
+        Text("${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')} · 到点解除全部限制", style = MaterialTheme.typography.bodySmall)
+        Button(onClick = { onSave(hour, minute) }, enabled = !hours.isScrollInProgress && !minutes.isScrollInProgress, modifier = Modifier.fillMaxWidth()) { Text("确认自动全解锁时间") }
     }
 }

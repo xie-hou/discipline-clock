@@ -54,6 +54,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import dev.chrisbanes.haze.HazeState
+import com.discipline.clock.ui.*
+import com.discipline.clock.ui.theme.DisciplineClockTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -130,6 +135,7 @@ class LockActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        RuleStorage.init(this)
         updateRequest(intent, savedInstanceState?.getLong(STATE_PREVIEW_END_MS) ?: 0L)
         savedInstanceState?.let { state ->
             taps = state.getInt("beg_taps").coerceIn(0, request.tapTarget)
@@ -159,6 +165,7 @@ class LockActivity : ComponentActivity() {
         }
 
         setContent {
+            val skinIndex by RuleStorage.skinIndex.collectAsState()
             val current = request
             BackHandler { if (current.isPreview) finish() }
             key(current.isPreview, current.packageName, current.cooldownEndMs) {
@@ -169,7 +176,7 @@ class LockActivity : ComponentActivity() {
                         completeBeg(current)
                     }
                 }
-                MaterialTheme(colorScheme = LockColors) {
+                DisciplineClockTheme(skinIndex = skinIndex) {
                     LockScreen(current, nowMs, schedule, taps, ::onBegTap, ::returnHome)
                 }
             }
@@ -364,12 +371,15 @@ private fun LockScreen(
 ) {
     val remainingMs = (request.cooldownEndMs - nowMs).coerceAtLeast(0L)
     val warmth = animateFloatAsState(taps.toFloat() / request.tapTarget, tween(420), label = "auroraWarmth")
-    val accent = lerp(Lavender, Amber, warmth.value)
+    val accent = lerp(LocalLiquidSkin.current.accent, Amber, warmth.value)
+    val haze = remember { HazeState() }
     val coordinates = remember { BurstCoordinates() }
     val bursts = remember { mutableStateListOf<TapBurst>() }
     val scope = rememberCoroutineScope()
 
-    Box(Modifier.fillMaxSize().background(Midnight)) {
+    CompositionLocalProvider(LocalLiquidHaze provides haze) {
+    Box(Modifier.fillMaxSize()) {
+        LiquidField(haze)
         Aurora(warmth)
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
             val viewportHeight = maxHeight
@@ -392,7 +402,7 @@ private fun LockScreen(
                             bursts.add(burst)
                             scope.launch {
                                 try {
-                                    burst.age.animateTo(1f, tween(880, easing = LinearEasing))
+                                    burst.age.animateTo(1f, tween(1500, easing = LinearEasing))
                                 } finally {
                                     bursts.remove(burst)
                                 }
@@ -401,12 +411,13 @@ private fun LockScreen(
                     }
                     Spacer(Modifier.height(10.dp))
                     TextButton(onClick = onReturnHome) {
-                        Text(if (request.isPreview) "退出预览" else "算了，回去自律（返回桌面）", color = Muted, textAlign = TextAlign.Center)
+                        Text(if (request.isPreview) "退出预览" else "算了，回去自律（返回桌面）", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                     }
                 }
             }
         }
         TapEffects(bursts, Modifier.fillMaxSize().onGloballyPositioned { coordinates.canvas = it })
+    }
     }
 }
 
@@ -414,7 +425,7 @@ private fun LockScreen(
 private fun Aurora(warmth: State<Float>) {
     val transition = rememberInfiniteTransition(label = "aurora")
     val breath = transition.animateFloat(0f, 1f, infiniteRepeatable(tween(4400, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "breath")
-    Canvas(Modifier.fillMaxSize()) {
+    Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = .22f }) {
         val heat = warmth.value
         val drift = breath.value
         drawRect(Brush.linearGradient(
@@ -440,18 +451,16 @@ private fun LockCapsule(appName: String, schedule: AutoUnlockSchedule, nowMs: Lo
     val shape = CircleShape
     val scheduled = schedule.enabled && schedule.targetEpochMs > 0L
     Column(
-        modifier = Modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color(0x31FFF3FF), Color(0x12FFF3FF))), shape)
-            .border(1.dp, GlassEdge, shape).padding(horizontal = 20.dp, vertical = 13.dp),
+        modifier = Modifier.fillMaxWidth().liquidGlass(40.dp).padding(horizontal = 20.dp, vertical = 13.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(Icons.Rounded.Lock, null, Modifier.size(15.dp), tint = accent)
         Spacer(Modifier.height(4.dp))
-        Text(appName, color = Ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+        Text(appName, color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
             if (scheduled) "自动完全解锁 · ${countdownText(schedule.targetEpochMs - nowMs, showHours = true)}" else "已强制锁定",
-            color = Muted, fontSize = 12.sp, textAlign = TextAlign.Center
+            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, textAlign = TextAlign.Center
         )
     }
 }
@@ -463,7 +472,7 @@ private fun CooldownDial(remainingMs: Long, totalMs: Long, accent: Color, modifi
         animationSpec = tween(340, easing = FastOutSlowInEasing),
         label = "cooldownArc"
     )
-    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier.liquidGlass(200.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val inset = 9.dp.toPx()
             val diameter = size.minDimension - 2 * inset
@@ -485,8 +494,8 @@ private fun CooldownDial(remainingMs: Long, totalMs: Long, accent: Color, modifi
         val digits = countdownText(remainingMs)
         val digitSize = (maxWidth.value * 1.16f / digits.length).coerceAtMost(58f).sp
         Column(Modifier.fillMaxWidth(0.86f), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("冷却倒计时", color = Muted, fontSize = 12.sp, letterSpacing = 1.4.sp)
-            Text(digits, color = Ink, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Light,
+            Text("冷却倒计时", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, letterSpacing = 1.4.sp)
+            Text(digits, color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Light,
                 fontSize = digitSize, lineHeight = digitSize * 1.15f, maxLines = 1, textAlign = TextAlign.Center)
         }
     }
@@ -522,7 +531,7 @@ private fun BegPanel(
         BegProgress(taps, request.tapTarget, accent)
         Spacer(Modifier.height(6.dp))
         val todayLabel = if (request.todayBegCount > 0) " · 今日已求饶 ${request.todayBegCount} 次" else ""
-        Text("点满解放 ${bonusLabel(request.bonusSeconds)}$todayLabel", color = Muted, fontSize = 12.sp, textAlign = TextAlign.Center)
+        Text("点满解放 ${bonusLabel(request.bonusSeconds)}$todayLabel", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, textAlign = TextAlign.Center)
     }
 }
 
@@ -600,14 +609,14 @@ private fun BegButton(
                         scaleY = (pressHeight + (0.93f - pressHeight) * tapSquash.value) * windup.value
                     }
                     .onGloballyPositioned(onPosition)
-                    .clip(CircleShape)
-                    .background(Brush.verticalGradient(listOf(tint.copy(alpha = 0.47f), tint.copy(alpha = 0.21f))))
+                    .liquidGlass(40.dp)
+                    .background(tint.copy(alpha = .18f))
                     .border(1.dp, if (focused) Ink else tint.copy(alpha = 0.68f), CircleShape)
                     .clickable(interactions, indication = null, enabled = !completed, role = Role.Button, onClick = onBegTap)
                     .padding(horizontal = 12.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(label, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                Text(label, color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
             }
         }
     }
@@ -638,7 +647,7 @@ private fun BegProgress(taps: Int, target: Int, accent: Color) {
             drawArc(GlassEdge, -90f, 360f, false, style = Stroke(1.dp.toPx()))
             drawArc(tint, -90f, 360f * arc.coerceIn(0f, 1f), false, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
         }
-        Text("$taps/$target", color = Ink, fontSize = if (target >= 100) 11.sp else 13.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
+        Text("$taps/$target", color = MaterialTheme.colorScheme.onSurface, fontSize = if (target >= 100) 11.sp else 13.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
     }
 }
 
@@ -656,7 +665,7 @@ private class BurstCoordinates {
 
 private fun burstLabel(taps: Int, target: Int): String = when {
     taps >= target -> "放行！"
-    taps % 5 != 0 -> "+1"
+    taps % 5 != 0 -> listOf("再看亿眼？", "意志力正在重连…", "手指比你还努力", "诱惑：遇到对手了")[(taps - 1) % 4]
     taps.toFloat() / target >= 0.75f -> "快放行了！"
     taps.toFloat() / target >= 0.50f -> "手酸啦"
     else -> "最后一条？"
@@ -668,8 +677,8 @@ private val SparkColors = listOf(Amber, Color(0xFFFF994D), Candlelight)
 
 private class TapBurst(val origin: Offset, val label: String) {
     val age = Animatable(0f)
-    val sparks = List(20) { index ->
-        val angle = (index + Random.nextFloat()) * 2 * PI / 20
+    val sparks = List(48) { index ->
+        val angle = (index + Random.nextFloat()) * 2 * PI / 48
         Spark(
             direction = Offset(cos(angle).toFloat(), sin(angle).toFloat()),
             speed = 180f + Random.nextFloat() * 420f,
@@ -698,7 +707,7 @@ private fun TapEffects(bursts: List<TapBurst>, modifier: Modifier) {
                 }
             }
 
-            val seconds = age * 0.88f
+            val seconds = age * 1.5f
             val travel = (1f - exp(-3f * seconds)) / 3f
             val fade = (1f - age) * (1f - age)
             burst.sparks.forEach { spark ->

@@ -46,6 +46,7 @@
 
         <service
             android:name=".service.FocusAccessibilityService"
+            android:stopWithTask="false"
             android:exported="false"
             android:label="@string/accessibility_service_label"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
@@ -59,6 +60,7 @@
 
         <service
             android:name=".service.MonitorForegroundService"
+            android:stopWithTask="false"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property

@@ -45,6 +45,8 @@ internal fun ClockFaces(now: LocalDateTime, running: Boolean, cheat: Boolean, co
     val context = LocalContext.current
     val saved by RuleStorage.clockFaceIndex.collectAsState()
     val pager = rememberPagerState(initialPage = saved.coerceIn(0, 3), pageCount = { 4 })
+    val fieldShift = LocalFieldShift.current
+    LaunchedEffect(pager) { snapshotFlow { pager.currentPage + pager.currentPageOffsetFraction }.collect { fieldShift.floatValue = it } }
     val scope = rememberCoroutineScope()
     var quoteIndex by rememberSaveable { mutableIntStateOf(0) }
     val nextQuote = { quoteIndex = (quoteIndex + 1) % DisciplineQuotes.all.size }
@@ -55,8 +57,8 @@ internal fun ClockFaces(now: LocalDateTime, running: Boolean, cheat: Boolean, co
         else value = now
     }
     val second = time.second + time.nano / 1_000_000_000f
-    val names = listOf("翻页钟", "博朗表盘", "杂志大字", "能量环")
-    val titles = listOf("机械翻页钟", "博朗精密表盘", "杂志大字排版", "自律能量三环")
+    val names = listOf("水晶指针", "透光数字", "呼吸时刻", "棱镜翻页")
+    val titles = listOf("01 / 水晶指针", "02 / 透光数字", "03 / 呼吸时刻", "04 / 棱镜翻页")
     val view = androidx.compose.ui.platform.LocalView.current
     val currentSound by rememberUpdatedState(sound)
     val palette = LocalClockFacePalette.current
@@ -80,26 +82,15 @@ internal fun ClockFaces(now: LocalDateTime, running: Boolean, cheat: Boolean, co
             Box(Modifier.fillMaxSize().clickable(onClickLabel = "下一条名言", onClick = nextQuote)
                 .padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
                 when (face) {
-                    0 -> FlipClock(time, second)
-                    1 -> BraunClock(time, second, consumption)
-                    2 -> MagazineClock(time)
-                    else -> EnergyClock(time, second, consumption?.let { 1f - it }, managed)
+                    0 -> BraunClock(time, second, consumption)
+                    1 -> MagazineClock(time)
+                    2 -> EnergyClock(time, second, consumption?.let { 1f - it }, managed)
+                    else -> FlipClock(time, second)
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().background(palette.track, RoundedCornerShape(13.dp))
-            .padding(3.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            names.forEachIndexed { index, name ->
-                val selected = pager.currentPage == index
-                Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                    .background(if (selected) palette.paper else Color.Transparent)
-                    .selectable(selected, role = Role.Tab) { scope.launch { pager.animateScrollToPage(index) } }
-                    .heightIn(min = 32.dp).padding(horizontal = 1.dp, vertical = 3.dp), contentAlignment = Alignment.Center) {
-                    Text(name, textAlign = TextAlign.Center, fontSize = 11.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                        color = if (selected) palette.label else palette.muted)
-                }
-            }
+        Row(Modifier.fillMaxWidth().height(24.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+            repeat(4) { index -> Box(Modifier.size(if (pager.currentPage == index) 16.dp else 5.dp, 5.dp).background(palette.accent.copy(alpha = if (pager.currentPage == index) .9f else .25f), CircleShape)) }
         }
         Crossfade(quoteIndex to cheat, label = "quote fade", animationSpec = tween(260)) { (index, free) ->
             val quote = DisciplineQuotes.all[index]
@@ -120,7 +111,7 @@ private fun FlipClock(now: LocalDateTime, seconds: Float) {
     val shape = RoundedCornerShape(15.dp)
     val palette = LocalClockFacePalette.current
     BoxWithConstraints(Modifier.widthIn(max = 270.dp).fillMaxWidth().clip(shape)
-        .background(palette.ink).padding(horizontal = 12.dp, vertical = 10.dp)) {
+        .liquidGlass(15.dp).padding(horizontal = 12.dp, vertical = 10.dp)) {
         val digits = (maxWidth.value * .23f).coerceIn(30f, 66f).sp
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -143,13 +134,13 @@ private fun FlipTile(value: Int, modifier: Modifier, digits: androidx.compose.ui
         if (previous != value) { turn.snapTo(0f); turn.animateTo(1f, tween(540, easing = LinearEasing)); previous = value }
     }
     val palette = LocalClockFacePalette.current
-    val upperTile = lerp(palette.ink, palette.paper, .06f)
-    val lowerTile = lerp(palette.ink, palette.paper, .03f)
+    val upperTile = palette.paper.copy(alpha = .20f)
+    val lowerTile = palette.accent.copy(alpha = .10f)
     val tileColor = Brush.verticalGradient(0f to upperTile, .499f to upperTile,
         .5f to lowerTile, 1f to lowerTile)
     @Composable fun Number(number: Int) {
         Box(Modifier.fillMaxSize().background(tileColor), contentAlignment = Alignment.Center) {
-            Text(number.toString().padStart(2, '0'), color = palette.paper, fontSize = digits, fontWeight = FontWeight(550), letterSpacing = (-2).sp, maxLines = 1, softWrap = false)
+            Text(number.toString().padStart(2, '0'), color = palette.ink, fontSize = digits, fontWeight = FontWeight(550), letterSpacing = (-2).sp, maxLines = 1, softWrap = false)
         }
     }
     Box(modifier.height(68.dp).clip(RoundedCornerShape(8.dp)).background(tileColor), contentAlignment = Alignment.Center) {
@@ -193,7 +184,8 @@ private fun BraunClock(now: LocalDateTime, second: Float, consumption: Float?) {
         Canvas(Modifier.size(minOf(maxWidth, maxHeight))) {
             val origin = Offset(150f, 150f)
             scale(size.width / 300f, size.height / 300f, pivot = Offset.Zero) {
-                drawCircle(palette.paper, 129f, origin)
+                drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .04f), Color.White.copy(alpha = .24f), palette.accent.copy(alpha = .10f)), origin, 132f), 129f, origin)
+                drawCircle(Brush.linearGradient(listOf(Color.White.copy(alpha = .95f), Color.White.copy(alpha = .08f), Color.White.copy(alpha = .65f))), 130f, origin, style = Stroke(1f))
                 drawCircle(palette.track, 129f, origin, style = Stroke(2f))
                 if (consumption != null && consumption > 0f) {
                     drawArc(palette.accent, -90f, consumption * 360f, false, Offset(21f, 21f), Size(258f, 258f),

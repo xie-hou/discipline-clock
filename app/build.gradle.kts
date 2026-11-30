@@ -12,8 +12,8 @@ android {
         applicationId = "com.discipline.clock"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "0.5.1"
+        versionCode = 7
+        versionName = "0.6.0"
     }
 
     buildTypes {
@@ -47,6 +47,7 @@ android {
 }
 
 dependencies {
+    implementation("dev.chrisbanes.haze:haze:0.7.3")
     implementation(platform("androidx.compose:compose-bom:2024.06.00"))
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.3")

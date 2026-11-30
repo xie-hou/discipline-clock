@@ -1,11 +1,11 @@
 package com.discipline.clock.service
 
-import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.os.PowerManager
 import android.util.Log
 import android.view.inputmethod.InputMethodManager
@@ -24,16 +24,14 @@ import kotlinx.coroutines.launch
 object FocusTimerEngine {
     private const val SYSTEM_UI_PACKAGE = "com.android.systemui"
     private const val LOCK_ACTIVITY = "com.discipline.clock.lock.LockActivity"
-    private const val LOCK_RETRY_DELAY_MS = 300L
+    private const val LOCK_RETRY_DELAY_MS = 150L
     private const val TAG = "FocusTimerEngine"
     private val mainHandler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var foregroundPackage: String? = null
-    private var lastForegroundPackage: String? = null
-    private var pausedForCheatDay = false
     private var timerJob: Job? = null
     private var lockRetry: Runnable? = null
-    private var homeRetry: Runnable? = null
+    private var appContext: Context? = null
     private var screenOff = false
 
     fun onScreenOff() = onMain {
@@ -44,33 +42,38 @@ object FocusTimerEngine {
     }
 
     fun onScreenOn(context: Context) = onMain {
+        RuleStorage.init(context)
+        appContext = context.applicationContext
         screenOff = false
-        foregroundPackage = null
-        val service = FocusAccessibilityService.connectedInstance
-        service?.activeWindowPackage()?.let { pkg ->
-            val state = RuleStorage.activeSession.value
-            if (state.packageName == pkg && state.phase != SessionPhase.LOCKED &&
-                RuleStorage.masterEnabled.value && RuleStorage.getRule(pkg) != null &&
-                !checkAutoUnlock(context) && !checkCheatDay()) {
-                foregroundPackage = pkg
-                startTimer(context.applicationContext, pkg, state)
-            } else onForegroundPackageChanged(context, pkg)
+        checkAutoUnlock(context)
+        val state = RuleStorage.activeSession.value
+        foregroundPackage = state.packageName.takeIf {
+            state.phase == SessionPhase.RUNNING || state.phase == SessionPhase.WARNING
+        }
+        FocusAccessibilityService.connectedInstance?.activeWindowPackage()?.let {
+            onForegroundPackageChanged(context, it)
         }
     }
 
     fun onForegroundPackageChanged(context: Context, packageName: String) {
         val appContext = context.applicationContext
+        this.appContext = appContext
+        RuleStorage.init(appContext)
         onMain {
             if (screenOff || context.getSystemService(PowerManager::class.java)?.isInteractive == false) return@onMain
             val ignored = isIgnoredPackage(appContext, packageName)
-            if (packageName == appContext.packageName) lastForegroundPackage = null
-            if (!ignored) lastForegroundPackage = packageName
             if (checkAutoUnlock(appContext) || checkCheatDay()) return@onMain
             if (!RuleStorage.masterEnabled.value) {
                 clearSession()
                 return@onMain
             }
-            if (ignored) return@onMain
+            if (ignored) {
+                if (packageName == appContext.packageName) {
+                    cancelTimerOnly()
+                    FloatingClockOverlay.hide()
+                }
+                return@onMain
+            }
             val rule = RuleStorage.getRule(packageName)
             if (rule == null) {
                 // HOME events from the escape action must not cancel the pending fallback.
@@ -82,6 +85,9 @@ object FocusTimerEngine {
 
             val cooldownEnd = RuleStorage.getCooldownEndMs(packageName)
             if (cooldownEnd > System.currentTimeMillis()) {
+                FocusAccessibilityService.connectedInstance?.kickToHome()
+                // Repeated target events must not postpone the original 150ms shield deadline.
+                if (lockRetry != null && RuleStorage.activeSession.value.packageName == packageName) return@onMain
                 val previous = RuleStorage.activeSession.value.takeIf { it.packageName == packageName }
                 cancelTimer()
                 foregroundPackage = packageName
@@ -93,6 +99,12 @@ object FocusTimerEngine {
                 (rule.singleSessionLimitSeconds > 0 || current.isBegBonusMode)
             ) return@onMain
 
+            if (foregroundPackage == packageName &&
+                (current.phase == SessionPhase.RUNNING || current.phase == SessionPhase.WARNING) &&
+                (rule.singleSessionLimitSeconds > 0 || current.isBegBonusMode)) {
+                startTimer(appContext, packageName, current)
+                return@onMain
+            }
             cancelTimer()
             foregroundPackage = packageName
             val bonus = RuleStorage.consumePendingBonusSeconds(appContext, packageName)
@@ -111,24 +123,7 @@ object FocusTimerEngine {
     }
 
     fun stopAll() = onMain {
-        lastForegroundPackage = null
-        pausedForCheatDay = false
         clearSession()
-    }
-
-    internal fun refreshMonitoring(context: Context): Boolean {
-        val autoUnlocked = checkAutoUnlock(context)
-        if (checkCheatDay()) return true
-        if (pausedForCheatDay) {
-            pausedForCheatDay = false
-            if (!autoUnlocked && RuleStorage.masterEnabled.value && foregroundPackage == null &&
-                context.getSystemService(PowerManager::class.java)?.isInteractive == true &&
-                context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false
-            ) {
-                lastForegroundPackage?.let { onForegroundPackageChanged(context, it) }
-            }
-        }
-        return false
     }
 
     internal fun checkAutoUnlock(context: Context): Boolean {
@@ -139,8 +134,7 @@ object FocusTimerEngine {
 
     private fun checkCheatDay(): Boolean {
         if (!RuleStorage.isCheatDayActiveToday()) return false
-        if (!pausedForCheatDay || foregroundPackage != null) clearSession()
-        pausedForCheatDay = true
+        clearSession()
         return true
     }
 
@@ -155,7 +149,9 @@ object FocusTimerEngine {
 
     private fun startTimer(context: Context, packageName: String, initial: ActiveSessionState) {
         val warningSeconds = minOf(60, maxOf(5, initial.limitSeconds / 5))
+        MonitorForegroundService.setTiming(context, true)
         timerJob = scope.launch {
+            val startedAt = SystemClock.elapsedRealtime()
             var state = initial
             while (true) {
                 if (checkAutoUnlock(context) || checkCheatDay()) return@launch
@@ -164,6 +160,7 @@ object FocusTimerEngine {
                     clearSession()
                     return@launch
                 }
+                if (!state.isBegBonusMode) state = state.copy(limitSeconds = rule.singleSessionLimitSeconds.coerceAtLeast(0))
                 if (state.elapsedSeconds >= state.limitSeconds ||
                     (rule.singleSessionLimitSeconds <= 0 && !state.isBegBonusMode)
                 ) {
@@ -180,18 +177,24 @@ object FocusTimerEngine {
                 RuleStorage.updateActiveSession(state)
                 FloatingClockOverlay.showOrUpdate(context, state)
                 delay(1_000L)
-                state = state.copy(elapsedSeconds = state.elapsedSeconds + 1)
+                state = state.copy(elapsedSeconds = initial.elapsedSeconds +
+                    ((SystemClock.elapsedRealtime() - startedAt) / 1_000L).toInt())
             }
         }
     }
 
     private fun startCooldownAndLock(context: Context, rule: AppRule, state: ActiveSessionState) {
-        val cooldownEnd = RuleStorage.startCooldown(context, rule.packageName, rule.cooldownSeconds)
+        FocusAccessibilityService.connectedInstance?.kickToHome()
+        val cooldownEnd = RuleStorage.startCooldown(context, rule.packageName, rule.cooldownSeconds.coerceAtLeast(1))
         lock(context, rule, cooldownEnd, state)
     }
 
     private fun lock(context: Context, rule: AppRule, cooldownEnd: Long, previous: ActiveSessionState) {
         if (checkAutoUnlock(context) || checkCheatDay()) return
+        cancelTimerOnly()
+        // First action: eject before any activity launch or deferred work.
+        val service = FocusAccessibilityService.connectedInstance
+        service?.kickToHome()
         FloatingClockOverlay.hide()
         val remainingMs = (cooldownEnd - System.currentTimeMillis()).coerceAtLeast(0L)
         RuleStorage.updateActiveSession(previous.copy(
@@ -210,35 +213,30 @@ object FocusTimerEngine {
             .putExtra(LockIntentExtras.EXTRA_BEG_TAP_TARGET, RuleStorage.getRequiredBegTaps(rule))
             .putExtra(LockIntentExtras.EXTRA_BEG_BONUS_SECONDS, rule.begBonusSeconds)
             .putExtra(LockIntentExtras.EXTRA_TODAY_BEG_COUNT, RuleStorage.getTodayBegCount(rule.packageName))
-        val service = FocusAccessibilityService.connectedInstance
         if (!launchLockActivity(service ?: context, intent) && service != null) {
             launchLockActivity(context, intent)
         }
         lockRetry?.let(mainHandler::removeCallbacks)
-        homeRetry?.let(mainHandler::removeCallbacks)
         fun stillLocked(): Boolean = !screenOff && RuleStorage.masterEnabled.value &&
             RuleStorage.getRule(rule.packageName) != null &&
             RuleStorage.getCooldownEndMs(rule.packageName) == cooldownEnd &&
             cooldownEnd > System.currentTimeMillis() &&
             !checkAutoUnlock(context) && !checkCheatDay()
-        if (service != null) {
-            homeRetry = Runnable {
-                homeRetry = null
-                if (stillLocked() && !com.discipline.clock.lock.LockActivity.isVisible) {
-                    service.kickToHome()
-                    launchLockActivity(service, intent)
-                }
-            }.also { mainHandler.postDelayed(it, 80L) }
-        }
         lockRetry = Runnable {
             lockRetry = null
-            if (stillLocked() && !com.discipline.clock.lock.LockActivity.isVisible) {
+            if (stillLocked() && !(com.discipline.clock.lock.LockActivity.isVisible &&
+                    service?.activeWindowPackage() == context.packageName)) {
                 LockFallbackOverlay.show(context, rule, cooldownEnd,
-                    openFull = { launchLockActivity(service ?: context, intent) },
+                    openFull = {
+                        launchLockActivity(service ?: context, intent)
+                        // Keep the shield until LockActivity.onResume explicitly removes it.
+                    },
                     home = {
                         if (service?.kickToHome() != true) {
-                            context.startActivity(Intent(Intent.ACTION_MAIN)
-                                .addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_MAIN)
+                                    .addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }.onFailure { Log.w(TAG, "Unable to open launcher", it) }
                         }
                     })
             }
@@ -266,13 +264,16 @@ object FocusTimerEngine {
         RuleStorage.updateActiveSession(ActiveSessionState())
     }
 
-    private fun cancelTimer() {
+    private fun cancelTimerOnly() {
         timerJob?.cancel()
         timerJob = null
+        appContext?.let { MonitorForegroundService.setTiming(it, false) }
+    }
+
+    private fun cancelTimer() {
+        cancelTimerOnly()
         lockRetry?.let(mainHandler::removeCallbacks)
         lockRetry = null
-        homeRetry?.let(mainHandler::removeCallbacks)
-        homeRetry = null
     }
 
     private fun onMain(action: () -> Unit) {

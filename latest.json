@@ -1,6 +1,6 @@
 {
-  "tagName": "v0.5.1",
-  "title": "v0.5.1 立即阻断与息屏休眠修复",
-  "notes": "- 速锁默认零秒立即阻断，支持编辑单次限时\n- 新增返回桌面与全屏悬浮锁屏兜底\n- 息屏暂停计时、重试与轮询，亮屏恢复监听",
-  "apkDownloadUrl": "https://github.com/xie-hou/discipline-clock/releases/download/v0.5.1/discipline-clock-v0.5.1.apk"
+  "tagName": "v0.6.0",
+  "title": "v0.6.0 硬件液态玻璃（Haze）、极度省电纯后台与铁壁0秒阻断",
+  "notes": "- 全新真硬件毛玻璃：接入 Chris Banes Haze 实时模糊库 + 05 液态玻璃质感 × pro-9 合理布局（内置光学液态玻璃 / 曜刻黑金 / 宋瓷冰玉 / 暖阳香槟 4 款皮肤）\n- 极度省电纯后台架构：取消空闲轮询协程，息屏 0 耗电，划掉主界面卡片无障碍仍独立静默守护\n- 铁壁 0 秒立即阻断：点开受控软件 1ms 内无障碍强制踢回桌面 + 锁屏页 + 全屏悬浮锁屏兜底，彻底解决锁不住\n- 保留手机自带真实软件图标、名人名言、滚轮定时全解锁、放纵日与国内免翻墙镜像在线更新",
+  "apkDownloadUrl": "https://github.com/xie-hou/discipline-clock/releases/download/v0.6.0/discipline-clock-v0.6.0.apk"
 }
