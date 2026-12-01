@@ -14,7 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.Role
@@ -151,21 +150,24 @@ internal fun ParticleClock(
                 drawCircle(skin.accent.copy(alpha = .27f * (1f - wave)), r * wave * .9f,
                     style = Stroke(1.dp.toPx()))
             }
-            drawLine(handColor, center, center + hourVector * (r * .56f), r * .025f, StrokeCap.Round)
-            drawLine(handColor, center, center + minuteVector * (r * .81f), r * .016f, StrokeCap.Round)
-            drawCircle(handColor, r * .028f)
+            drawCircle(handColor.copy(alpha = .12f), 3.5.dp.toPx())
+            drawCircle(handColor.copy(alpha = .57f), 1.7.dp.toPx())
             repeat(2) { hand ->
                 val vector = if (hand == 0) hourVector else minuteVector
                 val length = if (hand == 0) .56f else .81f
                 val perpendicular = Offset(-vector.y, vector.x)
-                repeat(if (hand == 0) 55 else 83) { i ->
-                    val phase = i * .618034f + time * (.32f + .12f * (i % 5))
+                repeat(if (hand == 0) 28 else 38) { i ->
+                    val phase = i * .618034f + time * (.25f + .035f * (i % 5))
                     val age = phase - floor(phase)
                     val taper = sin(PI.toFloat() * age)
                     val distance = (.04f + age * length) * r
-                    val jitter = sin(i * 2.399963f + time) * taper * r * .026f
+                    val scatter = sin(i * 2.399963f) * (.5f + 2.4f * taper)
+                    val jitter = (scatter + .65f * taper * sin(age * 8f - time * 2f)).dp.toPx()
                     val point = center + vector * distance + perpendicular * jitter
-                    drawCircle(handColor.copy(alpha = .34f * taper), (1.0f + .5f * (i % 3)).dp.toPx(), point)
+                    val radius = (1.1f + .25f * (i % 5)).dp.toPx()
+                    val opacity = (.42f + .075f * (i % 4)) * minOf(1f, age * 7f, (1f - age) * 8f)
+                    drawCircle(handColor.copy(alpha = opacity * .13f), radius * 1.8f, point)
+                    drawCircle(handColor.copy(alpha = opacity), radius, point)
                 }
             }
             repeat(6) { i ->

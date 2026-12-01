@@ -41,7 +41,7 @@ internal fun ScheduleTimeSheet(schedule: AutoUnlockSchedule, now: LocalTime, sou
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
-        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = .94f),
+        containerColor = MaterialTheme.colorScheme.surface,
         scrimColor = Color(0x4B252B25)
     ) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())

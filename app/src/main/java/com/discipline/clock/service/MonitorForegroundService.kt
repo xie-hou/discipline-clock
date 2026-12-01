@@ -37,7 +37,8 @@ class MonitorForegroundService : Service() {
         // Always satisfy startForegroundService's contract, even if demand ended in transit.
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(1, notification)
-        if (!wanted(this)) {
+        foregroundStarted = true
+        if (stopAfterStart || !wanted(this)) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -48,9 +49,11 @@ class MonitorForegroundService : Service() {
     override fun onDestroy() {
         unregisterReceiver(screenReceiver)
         requested = false
+        foregroundStarted = false
         stopForeground(STOP_FOREGROUND_REMOVE)
         // Stopping a notification must never stop the independent accessibility engine.
         super.onDestroy()
+        if (!stopAfterStart && wanted(this)) sync(this)
     }
 
     companion object {
@@ -58,6 +61,8 @@ class MonitorForegroundService : Service() {
         private var timing = false
         private var explicitKeepAlive = false
         private var requested = false
+        private var foregroundStarted = false
+        private var stopAfterStart = false
 
         /** Existing UI calls only synchronize demand; opening the UI is not keep-alive consent. */
         fun start(context: Context) = sync(context)
@@ -73,10 +78,10 @@ class MonitorForegroundService : Service() {
             context.getSystemService(PowerManager::class.java)?.isInteractive == true
         internal fun sync(context: Context) {
             if (!wanted(context)) {
-                requested = false
-                context.stopService(Intent(context, MonitorForegroundService::class.java))
+                requestStop(context)
                 return
             }
+            stopAfterStart = false
             if (requested) return
             try {
                 context.startForegroundService(Intent(context, MonitorForegroundService::class.java))
@@ -89,8 +94,12 @@ class MonitorForegroundService : Service() {
         }
         fun stop(context: Context) {
             timing = false
-            requested = false
-            context.stopService(Intent(context, MonitorForegroundService::class.java))
+            requestStop(context)
+        }
+
+        private fun requestStop(context: Context) {
+            stopAfterStart = true
+            if (foregroundStarted) context.stopService(Intent(context, MonitorForegroundService::class.java))
         }
     }
 }

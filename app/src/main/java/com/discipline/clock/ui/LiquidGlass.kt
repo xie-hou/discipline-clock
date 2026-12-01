@@ -1,24 +1,28 @@
 package com.discipline.clock.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.haze
 import dev.chrisbanes.haze.hazeChild
 
 internal data class LiquidSkin(
@@ -39,83 +43,56 @@ internal val LiquidSkins = listOf(
         colors(0x226E70, 0x65558F, 0x292957, 0x3CBDB3), colors(0xFFB845, 0x49EBFA, 0xA979FF, 0xFF8EB2, 0x7096FF), dark = true)
 )
 internal val LocalLiquidSkin = compositionLocalOf { LiquidSkins[0] }
-internal val LocalLiquidHaze = compositionLocalOf<HazeState?> { null }
-
-@Composable
-internal fun LiquidField(state: HazeState) {
-    val skin = LocalLiquidSkin.current
-    Canvas(Modifier.fillMaxSize().haze(state, HazeStyle(
-        tint = skin.base.copy(alpha = .10f), blurRadius = 20.dp, noiseFactor = .025f
-    ))) {
-        drawRect(skin.base)
-        val (blue, bloom, violet, light) = skin.lights
-        when (skin) {
-            LiquidSkins[0] -> {
-                glow(blue, .12f, .22f, .52f)
-                glow(bloom, .93f, .35f, .40f)
-                glow(violet, .60f, .74f, .48f)
-                glow(light, .04f, .95f, .50f)
-            }
-            LiquidSkins[1] -> {
-                glow(blue, .14f, .16f, .70f)
-                glow(bloom, .84f, .29f, .40f)
-                glow(violet, .08f, .74f, .55f)
-                ribbon(light, .53f, .13f, .66f)
-                ribbon(light, .75f, .20f, .59f)
-            }
-            LiquidSkins[2] -> {
-                glow(blue, .15f, .20f, .57f)
-                glow(violet, .95f, .64f, .50f)
-                ribbon(bloom, .30f, .27f, .76f)
-                ribbon(light, .47f, .20f, .84f)
-                ribbon(blue, .68f, .21f, .64f)
-                ribbon(light, .83f, .16f, .70f)
-            }
-            else -> {
-                glow(violet, .70f, .40f, .70f)
-                glow(blue, .02f, .24f, .45f)
-                ribbon(violet, .66f, .22f, .88f)
-                ribbon(blue, .43f, .24f, .90f)
-                ribbon(light, .42f, .065f, .58f)
-                ribbon(bloom, .64f, .10f, .80f)
-            }
-        }
-    }
-}
-
-private fun DrawScope.glow(color: Color, x: Float, y: Float, spread: Float) {
-    val point = Offset(size.width * x, size.height * y)
-    val radius = size.maxDimension * spread
-    drawCircle(Brush.radialGradient(listOf(color, color.copy(alpha = .36f), Color.Transparent), point, radius),
-        radius, point)
-}
-
-private fun DrawScope.ribbon(color: Color, y: Float, depth: Float, intensity: Float) {
-    val w = size.width
-    val h = size.height
-    val path = Path().apply {
-        moveTo(-.10f * w, (y + .09f) * h)
-        cubicTo(.28f * w, (y - .29f) * h, .59f * w, (y + .12f) * h, 1.10f * w, (y - .08f) * h)
-        cubicTo(.65f * w, (y + .19f + depth) * h, .29f * w, (y - .21f + depth) * h, -.10f * w, (y + .09f + depth) * h)
-        close()
-    }
-    drawPath(path, Brush.linearGradient(listOf(Color.Transparent, color.copy(alpha = intensity),
-        color.copy(alpha = .18f), Color.Transparent), Offset(0f, (y - .15f) * h), Offset(w, (y + depth) * h)))
-}
+internal val LocalCardHaze = compositionLocalOf<HazeState?> { null }
 
 @Composable
 internal fun Modifier.liquidGlass(
-    radius: Dp = 25.dp, category: Color? = null, active: Boolean = false, dock: Boolean = false
+    radius: Dp = 25.dp, category: Color? = null, active: Boolean = false, dockHaze: HazeState? = null
 ): Modifier {
     val shape = RoundedCornerShape(radius)
-    val state = LocalLiquidHaze.current
     val skin = LocalLiquidSkin.current
-    val haze = if (state == null) Modifier else Modifier.hazeChild(state, shape)
-    val sheen = Color.White.copy(alpha = if (skin.dark) .15f else if (dock) .48f else .33f)
-    val tint = category?.copy(alpha = if (active) .44f else if (skin.dark) .16f else .32f)
-        ?: skin.base.copy(alpha = .12f)
-    return clip(shape).then(haze)
-        .background(Brush.linearGradient(listOf(sheen, tint, sheen.copy(alpha = sheen.alpha * .5f))))
-        .border(Dp.Hairline, Brush.linearGradient(listOf(Color.White.copy(alpha = if (skin.dark) .38f else .85f),
-            Color.White.copy(alpha = .13f), Color.White.copy(alpha = if (skin.dark) .26f else .66f))), shape)
+    val dock = dockHaze != null
+    val state = dockHaze ?: LocalCardHaze.current
+    val ice = Color.White.copy(alpha = if (dock) {
+        if (skin.dark) .16f else .19f
+    } else if (skin.dark) .18f else .20f)
+    val blur = if (state == null) Modifier else Modifier.hazeChild(
+        state = state, shape = shape,
+        style = HazeStyle(tint = Color.Transparent, blurRadius = if (dock) 26.dp else 24.dp, noiseFactor = .04f)
+    )
+    return then(blur).drawBehind {
+        val corner = radius.toPx().coerceAtMost(size.minDimension / 2f)
+        val silhouette = Path().apply { addRoundRect(RoundRect(Rect(Offset.Zero, size), CornerRadius(corner))) }
+        val drop = if (dock) 1.5.dp.toPx() else 1.dp.toPx()
+        clipPath(silhouette, ClipOp.Difference) {
+            for (step in 3 downTo 1) {
+                val outset = .65.dp.toPx() * step
+                drawRoundRect(Color(0xFF344579).copy(alpha = if (dock) .018f else .012f),
+                    topLeft = Offset(-outset, drop - outset),
+                    size = Size(size.width + outset * 2f, size.height + outset * 2f),
+                    cornerRadius = CornerRadius(corner + outset))
+            }
+        }
+    }.clip(shape).background(ice)
+        .then(if (category == null) Modifier else Modifier.background(Brush.linearGradient(listOf(
+            category.copy(alpha = if (active) .12f else .08f), category.copy(alpha = .025f), Color.Transparent
+        ))))
+        .glassRim(radius, .88f, .28f)
+}
+
+internal fun Modifier.liquidGlassPill(): Modifier = clip(RoundedCornerShape(100.dp))
+    .background(Brush.linearGradient(listOf(Color.White.copy(alpha = .36f), Color.White.copy(alpha = .30f))))
+    .glassRim(100.dp, .90f, .28f)
+
+private fun Modifier.glassRim(radius: Dp, top: Float, bottom: Float): Modifier {
+    val rim = Brush.linearGradient(listOf(Color.White.copy(alpha = top), Color.White.copy(alpha = bottom)))
+    val inner = Brush.linearGradient(listOf(Color.White.copy(alpha = .27f), Color.White.copy(alpha = .06f)))
+    return border(1.dp, rim, RoundedCornerShape(radius)).drawBehind {
+        val inset = 1.55.dp.toPx()
+        val corner = radius.toPx().coerceAtMost(size.minDimension / 2f)
+        if (size.minDimension > inset * 2f) {
+            drawRoundRect(inner, Offset(inset, inset), Size(size.width - inset * 2f, size.height - inset * 2f),
+                CornerRadius((corner - inset).coerceAtLeast(0f)), style = Stroke(.65.dp.toPx()))
+        }
+    }
 }

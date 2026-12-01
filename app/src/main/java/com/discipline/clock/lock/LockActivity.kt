@@ -54,9 +54,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
-import dev.chrisbanes.haze.HazeState
 import com.discipline.clock.ui.*
 import com.discipline.clock.ui.theme.DisciplineClockTheme
 import androidx.compose.runtime.Composable
@@ -193,8 +191,13 @@ class LockActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         isVisible = true
-        com.discipline.clock.service.LockFallbackOverlay.hide()
         refreshLock()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        val overlay = com.discipline.clock.service.LockFallbackOverlay
+        if (hasFocus && overlay.isShowingFor(request.packageName, request.cooldownEndMs)) overlay.hide()
     }
 
     override fun onPause() {
@@ -372,14 +375,12 @@ private fun LockScreen(
     val remainingMs = (request.cooldownEndMs - nowMs).coerceAtLeast(0L)
     val warmth = animateFloatAsState(taps.toFloat() / request.tapTarget, tween(420), label = "auroraWarmth")
     val accent = lerp(LocalLiquidSkin.current.accent, Amber, warmth.value)
-    val haze = remember { HazeState() }
     val coordinates = remember { BurstCoordinates() }
     val bursts = remember { mutableStateListOf<TapBurst>() }
     val scope = rememberCoroutineScope()
 
-    CompositionLocalProvider(LocalLiquidHaze provides haze) {
     Box(Modifier.fillMaxSize()) {
-        LiquidField(haze)
+        LiquidField()
         Aurora(warmth)
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
             val viewportHeight = maxHeight
@@ -417,7 +418,6 @@ private fun LockScreen(
             }
         }
         TapEffects(bursts, Modifier.fillMaxSize().onGloballyPositioned { coordinates.canvas = it })
-    }
     }
 }
 

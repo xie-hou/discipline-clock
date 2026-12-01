@@ -108,7 +108,7 @@ class FocusAccessibilityService : AccessibilityService() {
 
     internal fun isLockInForeground(packageName: String, cooldownEnd: Long): Boolean {
         val activity = resumedLock ?: return false
-        return activity.hasWindowFocus() &&
+        return !activity.isFinishing && activity.hasWindowFocus() &&
             activity.intent.getStringExtra(LockIntentExtras.EXTRA_PACKAGE_NAME) == packageName &&
             activity.intent.getLongExtra(LockIntentExtras.EXTRA_COOLDOWN_END_MS, 0L) == cooldownEnd
     }
@@ -160,11 +160,11 @@ class FocusAccessibilityService : AccessibilityService() {
     override fun onInterrupt() = Unit
     override fun onUnbind(intent: Intent?): Boolean {
         disconnect()
-        application.unregisterActivityLifecycleCallbacks(activityCallbacks)
         return super.onUnbind(intent)
     }
     override fun onDestroy() {
         disconnect()
+        application.unregisterActivityLifecycleCallbacks(activityCallbacks)
         scope.cancel()
         super.onDestroy()
     }

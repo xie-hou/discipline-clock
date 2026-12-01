@@ -26,6 +26,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -35,6 +36,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
@@ -80,13 +82,13 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.runtime.CompositionLocalProvider
-import dev.chrisbanes.haze.HazeState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -145,6 +147,8 @@ import com.discipline.clock.ui.theme.ReadyGreen
 import com.discipline.clock.ui.theme.ScheduleOrange
 import com.discipline.clock.update.AppUpdater
 import com.discipline.clock.update.ReleaseInfo
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.haze
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -316,16 +320,15 @@ fun MainScreen(
         val configuration = LocalConfiguration.current
         val pageInset = if (configuration.screenWidthDp <= 465) 14.dp else 20.dp
         val faceHeight = (configuration.screenHeightDp * .34f).coerceIn(178f, 252f).dp
-        val haze = remember { HazeState() }
-        CompositionLocalProvider(LocalLiquidHaze provides haze) {
+        val dockHaze = remember { HazeState() }
         Box(Modifier.fillMaxSize().background(atmosphere.top)) {
-            LiquidField(haze)
+            LiquidGlassScene(dockHaze, resumed) {
             val page = tab
             key(page) {
                 LazyColumn(
                     Modifier.widthIn(max = 465.dp).fillMaxSize().statusBarsPadding().navigationBarsPadding(),
                     state = when (page) { ClockTab.DIAL -> dialScroll; ClockTab.QUICK -> quickScroll; ClockTab.SETTINGS -> settingsScroll },
-                    contentPadding = PaddingValues(start = pageInset, end = pageInset, top = 8.dp, bottom = 78.dp),
+                    contentPadding = PaddingValues(start = pageInset, end = pageInset, top = 8.dp, bottom = 124.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     when (page) {
@@ -335,7 +338,10 @@ fun MainScreen(
                                     onOpenPermission, previewLock)
                             }
                             layerItem("hero", arrival, 1) {
-                                DialHero(now, resumed, masterEnabled, cheatDay, activeSession,
+                                val dialVisible by remember(dialScroll) {
+                                    derivedStateOf { dialScroll.layoutInfo.visibleItemsInfo.any { it.key == "hero" } }
+                                }
+                                DialHero(now, resumed && dialVisible, masterEnabled, cheatDay, activeSession,
                                     apps.sumOf { todayUsage[it.packageName] ?: 0L }, usageAuthorized && usage != null,
                                     faceHeight, quoteIndex) { quoteIndex = it }
                             }
@@ -380,10 +386,14 @@ fun MainScreen(
                                 }
                             }
                             layerItem("filters", arrival, 3) {
-                                SectionHeading("应用时长排行榜", "点锁定立即阻断；点应用可改为单次限时")
-                                RankingSelector(ranking) { ranking = it }
-                                OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), singleLine = true,
-                                    shape = RoundedCornerShape(20.dp), label = { Text("搜索应用或包名") })
+                                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("应用时长排行榜", Modifier.padding(horizontal = 4.dp),
+                                        style = MaterialTheme.typography.titleLarge)
+                                    RankingSelector(ranking) { ranking = it }
+                                    OutlinedTextField(search, { search = it.replace("\n", "") }, Modifier.fillMaxWidth(),
+                                        maxLines = 3, shape = RoundedCornerShape(20.dp), label = { Text("搜索应用或包名") })
+                                    SecondaryText("点锁定立即阻断；点应用可改为单次限时")
+                                }
                             }
                             if (!usageAuthorized) layerItem("usage permission", arrival, 3) { DashboardCard { UsagePermissionPrompt(pendingPermission == null, usagePermission) } }
                             if (usageAuthorized && usage == null) layerItem("loading usage", arrival, 3) { SecondaryText("正在读取系统使用时长…") }
@@ -392,16 +402,21 @@ fun MainScreen(
                                 scan?.isFailure == true -> layerItem("scan error", arrival, 3) { DashboardCard { ScanError { revision++ } } }
                                 rankedApps.isEmpty() -> layerItem("no apps", arrival, 3) { SecondaryText(if (search.isBlank()) "未发现可管控的应用。" else "没有匹配的应用。") }
                                 else -> itemsIndexed(rankedApps, key = { _, app -> app.packageName }) { index, app ->
-                                    if (ranking == Ranking.CATEGORY && (index == 0 || rankedApps[index - 1].category != app.category)) {
-                                        SectionHeading(app.category.displayName, app.category.subtitle)
+                                    PageLayer(arrival, 3) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            if (ranking == Ranking.CATEGORY &&
+                                                (index == 0 || rankedApps[index - 1].category != app.category)) {
+                                                SectionHeading(app.category.displayName, app.category.subtitle)
+                                            }
+                                            DashboardCard {
+                                                UsageRow(app, rulesByPackage[app.packageName]?.enabled == true,
+                                                    if (usageAuthorized && usage != null) periodUsage[app.packageName] ?: 0L else null,
+                                                    maxUsage,
+                                                    if (ranking == Ranking.CATEGORY) null else index + 1,
+                                                    { editingPackage = app.packageName }, { toggleApp(app) })
+                                            }
+                                        }
                                     }
-                                    PageLayer(arrival, 3) { DashboardCard {
-                                        UsageRow(app, rulesByPackage[app.packageName]?.enabled == true,
-                                            if (usageAuthorized && usage != null) periodUsage[app.packageName] ?: 0L else null,
-                                            maxUsage,
-                                            if (ranking == Ranking.CATEGORY) null else index + 1,
-                                            { editingPackage = app.packageName }, { toggleApp(app) })
-                                    } }
                                 }
                             }
                         }
@@ -453,12 +468,12 @@ fun MainScreen(
                     }
                 }
             }
+            }
             Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 19.dp, end = 19.dp, bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 SnackbarHost(snackbar)
-                FloatingTabs(tab, selectTab)
+                FloatingTabs(tab, dockHaze, selectTab)
             }
-        }
         }
         if (showGuardPrompt) {
             AlertDialog(
@@ -536,7 +551,8 @@ private fun BrandHeader(
         else -> "守护待启动"
     }
     val tint = LocalClockAtmosphere.current.accent
-    Column(Modifier.fillMaxWidth().liquidGlass(24.dp).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().liquidGlass(24.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("分寸 · 专注时钟", fontSize = 22.sp, lineHeight = 26.sp,
@@ -547,7 +563,7 @@ private fun BrandHeader(
         }
         Row(Modifier.fillMaxWidth()
             .then(if (permission != null) Modifier.clickable(role = Role.Button) { onPermission(permission) } else Modifier)
-            .padding(horizontal = 2.dp, vertical = 5.dp),
+            .padding(horizontal = 2.dp, vertical = 3.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             StatusDot(when {
                 permission != null || cheatDay -> Color(0xFFB77B35)
@@ -648,26 +664,40 @@ private fun CategoryStatus(label: String, active: Boolean) {
 }
 
 @Composable
-private fun FloatingTabs(active: ClockTab, onSelect: (ClockTab) -> Unit) {
+private fun FloatingTabs(active: ClockTab, hazeState: HazeState, onSelect: (ClockTab) -> Unit) {
     val atmosphere = LocalClockAtmosphere.current
-    val shape = RoundedCornerShape(24.dp)
-    Surface(Modifier.widthIn(max = 332.dp).fillMaxWidth().liquidGlass(28.dp, dock = true), shape = shape, color = Color.Transparent,
+    val position by animateFloatAsState(active.ordinal.toFloat(), tween(220), label = "glass pill position")
+    val shape = RoundedCornerShape(28.dp)
+    Surface(Modifier.widthIn(max = 332.dp).fillMaxWidth().liquidGlass(28.dp, dockHaze = hazeState), shape = shape, color = Color.Transparent,
         shadowElevation = 0.dp) {
-        Row(Modifier.padding(5.dp).selectableGroup()) {
-            ClockTab.entries.forEach { tab ->
-                val selected = tab == active
-                val interaction = remember { MutableInteractionSource() }
-                val tint by animateColorAsState(if (selected) atmosphere.accent else MaterialTheme.colorScheme.onSurfaceVariant, label = "tab tint")
-                val fill by animateColorAsState(if (selected) atmosphere.accent.copy(alpha = .13f) else Color.Transparent,
-                    tween(180), label = "tab selection")
-                Column(Modifier.weight(1f).clip(CircleShape).background(fill)
-                    .selectable(selected, interaction, LocalIndication.current, role = Role.Tab) { onSelect(tab) }
-                    .heightIn(min = 48.dp).padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(tab.icon, null, Modifier.size(17.dp), tint = tint)
-                    Text(tab.title, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = tint)
+        Box(Modifier.padding(5.dp)) {
+            BoxWithConstraints(Modifier.matchParentSize()) {
+                val pillWidth = maxWidth / ClockTab.entries.size
+                Box(Modifier.offset(x = pillWidth * position).width(pillWidth).height(maxHeight).liquidGlassPill())
+            }
+            Row(Modifier.selectableGroup()) {
+                ClockTab.entries.forEach { tab ->
+                    val selected = tab == active
+                    val interaction = remember { MutableInteractionSource() }
+                    val tint by animateColorAsState(if (selected) atmosphere.accent else MaterialTheme.colorScheme.onSurfaceVariant, label = "tab tint")
+                    Column(Modifier.weight(1f).clip(CircleShape)
+                        .selectable(selected, interaction, LocalIndication.current, role = Role.Tab) { onSelect(tab) }
+                        .heightIn(min = 48.dp).padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(tab.icon, null, Modifier.size(17.dp), tint = tint)
+                        Text(tab.title, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = tint)
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LiquidGlassScene(dockHaze: HazeState, animateWallpaper: Boolean, content: @Composable () -> Unit) {
+    val cardHaze = remember { HazeState() }
+    Box(Modifier.fillMaxSize().haze(state = dockHaze)) {
+        LiquidField(animateWallpaper, Modifier.haze(state = cardHaze))
+        CompositionLocalProvider(LocalCardHaze provides cardHaze, content = content)
     }
 }
 
@@ -803,14 +833,14 @@ private fun UsageRow(
 @Composable
 private fun RankingSelector(active: Ranking, onSelect: (Ranking) -> Unit) {
     val atmosphere = LocalClockAtmosphere.current
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp).clip(CircleShape).background(atmosphere.dial).padding(4.dp).selectableGroup()) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(atmosphere.dial).padding(4.dp).selectableGroup()) {
         Ranking.entries.forEach { option ->
             val interaction = remember { MutableInteractionSource() }
             val selected = active == option
             Box(Modifier.weight(1f).springPress(interaction).clip(CircleShape)
                 .background(if (selected) atmosphere.accent.copy(alpha = .16f) else Color.Transparent)
                 .selectable(selected, interaction, LocalIndication.current, role = Role.Tab) { onSelect(option) }
-                .heightIn(min = 48.dp).padding(horizontal = 3.dp), contentAlignment = Alignment.Center) {
+                .heightIn(min = 48.dp).padding(horizontal = 6.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
                 Text(option.title, textAlign = TextAlign.Center, color = atmosphere.accent, style = MaterialTheme.typography.labelMedium)
             }
         }
