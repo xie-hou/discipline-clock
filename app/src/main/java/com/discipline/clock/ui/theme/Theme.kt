@@ -4,6 +4,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
 import com.discipline.clock.ui.LiquidSkins
@@ -81,19 +83,25 @@ private val DisciplineTypography = Typography(
 @Composable
 fun DisciplineClockTheme(cheatDay: Boolean = false, skinIndex: Int = 0, content: @Composable () -> Unit) {
     val skin = LiquidSkins[skinIndex.coerceIn(0, 3)]
+    val scheme = if (skin.dark) darkColorScheme(
+        primaryContainer = Color(0xFF263757), onPrimaryContainer = Color(0xFFC5D9FF),
+        surfaceVariant = Color(0xFF222B45), outlineVariant = Color(0xFF414963),
+        surfaceTint = Color.Transparent
+    ) else DisciplineColors
     val target = ClockAtmosphere(skin.base, skin.base, skin.base.copy(alpha = .20f), skin.accent)
-    val motion = spring<Color>(dampingRatio = Spring.DampingRatioMediumBouncy)
+    val motion = spring<Color>(dampingRatio = Spring.DampingRatioNoBouncy)
     val top by animateColorAsState(target.top, motion, label = "canvas top")
     val bottom by animateColorAsState(target.bottom, motion, label = "canvas bottom")
     val dial by animateColorAsState(target.dial, motion, label = "dial")
     val accent by animateColorAsState(target.accent, motion, label = "accent")
     CompositionLocalProvider(
         LocalLiquidSkin provides skin,
+        LocalContentColor provides skin.ink,
         LocalClockAtmosphere provides ClockAtmosphere(top, bottom, dial, accent),
         LocalClockFacePalette provides ClockFacePalette(skin.base, skin.accent, skin.ink, skin.ink.copy(alpha = .75f), skin.ink, skin.accent.copy(alpha = .12f))
     ) {
         MaterialTheme(
-            colorScheme = DisciplineColors.copy(primary = accent, background = top, surfaceVariant = dial, surface = skin.base, onSurface = skin.ink, onBackground = skin.ink, onSurfaceVariant = skin.ink.copy(alpha = .75f), onPrimary = skin.base),
+            colorScheme = scheme.copy(primary = accent, background = top, surface = skin.base, onSurface = skin.ink, onBackground = skin.ink, onSurfaceVariant = skin.ink.copy(alpha = .75f), onPrimary = if (skin.dark) skin.base else Color.White),
             typography = DisciplineTypography,
             content = content
         )

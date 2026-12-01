@@ -114,7 +114,9 @@ object RuleStorage {
             try {
                 val arr = JSONArray(rulesJson)
                 for (i in 0 until arr.length()) {
-                    val obj = arr.getJSONObject(i)
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val packageName = obj.optString("packageName")
+                    if (packageName.isBlank()) continue
                     val catName = obj.optString("category", AppCategory.OTHER.name)
                     val category = try {
                         AppCategory.valueOf(catName)
@@ -123,8 +125,8 @@ object RuleStorage {
                     }
                     loadedRules.add(
                         AppRule(
-                            packageName = obj.getString("packageName"),
-                            appName = obj.getString("appName"),
+                            packageName = packageName,
+                            appName = obj.optString("appName", packageName),
                             singleSessionLimitSeconds = obj.optInt("singleSessionLimitSeconds", 900),
                             cooldownSeconds = obj.optInt("cooldownSeconds", 600),
                             begTapTarget = obj.optInt("begTapTarget", 50),
@@ -356,13 +358,14 @@ object RuleStorage {
     }
 
     @Synchronized
-    fun upsertRule(context: Context, rule: AppRule) {
+    fun upsertRule(context: Context, rule: AppRule, activateGuard: Boolean = false) {
         ensureInit(context)
         val list = _rules.value.toMutableList()
         val idx = list.indexOfFirst { it.packageName == rule.packageName }
         if (idx >= 0) list[idx] = rule else list.add(rule)
-        _rules.value = list
-        saveRulesLocked(list)
+        val activate = activateGuard && rule.enabled
+        val immediate = if (activate && rule.singleSessionLimitSeconds == 0) setOf(rule.packageName) else emptySet()
+        saveRuleChangeLocked(context, list, activate, immediate)
     }
 
     /**
@@ -374,7 +377,7 @@ object RuleStorage {
         category: AppCategory,
         selectedApps: List<InstalledAppInfo>,
         allCategoryPackageNames: Set<String>,
-        singleSessionLimitSeconds: Int = 0,
+        singleSessionLimitSeconds: Int? = null,
         cooldownSeconds: Int = 600,
         begTapTarget: Int = 50,
         begBonusSeconds: Int = 600,
@@ -391,17 +394,21 @@ object RuleStorage {
             pendingBonusMap.remove(removedPkg)
         }
 
-        // Keep existing custom config or create new rule for selected apps
+        val immediate = mutableSetOf<String>()
         selectedApps.forEach { app ->
             val old = existingByPkg[app.packageName]
+            val limit = singleSessionLimitSeconds ?: old?.singleSessionLimitSeconds ?: 0
+            if (limit == 0 && (singleSessionLimitSeconds != null || old?.enabled != true)) {
+                immediate.add(app.packageName)
+            }
             if (old != null) {
-                result.add(old.copy(enabled = true, category = category))
+                result.add(old.copy(enabled = true, category = category, singleSessionLimitSeconds = limit))
             } else {
                 result.add(
                     AppRule(
                         packageName = app.packageName,
                         appName = app.appName,
-                        singleSessionLimitSeconds = singleSessionLimitSeconds,
+                        singleSessionLimitSeconds = limit,
                         cooldownSeconds = cooldownSeconds,
                         begTapTarget = begTapTarget,
                         begBonusSeconds = begBonusSeconds,
@@ -413,10 +420,8 @@ object RuleStorage {
             }
         }
 
-        _rules.value = result
-        saveRulesLocked(result)
         saveCooldownsLocked()
-        saveBonusesLocked()
+        saveRuleChangeLocked(context, result, selectedApps.isNotEmpty(), immediate)
     }
 
     @Synchronized
@@ -512,7 +517,29 @@ object RuleStorage {
         return bonus
     }
 
+    private fun saveRuleChangeLocked(
+        context: Context, list: List<AppRule>, activate: Boolean, immediatePackages: Set<String>
+    ) {
+        // Consume any elapsed schedule before explicitly re-arming the guard.
+        if (activate) checkAndApplyAutoUnlock(context)
+        immediatePackages.forEach { pendingBonusMap.remove(it) }
+        val active = _activeSession.value
+        if (active.isBegBonusMode && active.packageName in immediatePackages) {
+            _activeSession.value = ActiveSessionState()
+        }
+        val edit = prefs.edit().putString(KEY_RULES, encodeRules(list))
+            .putString(KEY_BONUS_SECONDS, encodeBonuses())
+        if (activate) edit.putBoolean(KEY_MASTER_ENABLED, true)
+        edit.apply()
+        _rules.value = list
+        if (activate) _masterEnabled.value = true
+    }
+
     private fun saveRulesLocked(list: List<AppRule>) {
+        prefs.edit().putString(KEY_RULES, encodeRules(list)).apply()
+    }
+
+    private fun encodeRules(list: List<AppRule>): String {
         val arr = JSONArray()
         list.forEach { r ->
             arr.put(
@@ -529,7 +556,7 @@ object RuleStorage {
                 }
             )
         }
-        prefs.edit().putString(KEY_RULES, arr.toString()).apply()
+        return arr.toString()
     }
 
     private fun saveCooldownsLocked() {
@@ -539,9 +566,13 @@ object RuleStorage {
     }
 
     private fun saveBonusesLocked() {
+        prefs.edit().putString(KEY_BONUS_SECONDS, encodeBonuses()).apply()
+    }
+
+    private fun encodeBonuses(): String {
         val obj = JSONObject()
         pendingBonusMap.forEach { (k, v) -> obj.put(k, v) }
-        prefs.edit().putString(KEY_BONUS_SECONDS, obj.toString()).apply()
+        return obj.toString()
     }
 
     private fun saveAppBegCountsLocked() {

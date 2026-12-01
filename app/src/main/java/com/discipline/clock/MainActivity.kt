@@ -9,11 +9,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.SideEffect
 import com.discipline.clock.data.RuleStorage
 import com.discipline.clock.service.MonitorForegroundService
+import com.discipline.clock.ui.LiquidSkins
 import com.discipline.clock.ui.MainScreen
 import com.discipline.clock.ui.PermissionHelper
 import com.discipline.clock.ui.PermissionHelper.Permission
@@ -37,14 +36,19 @@ class MainActivity : ComponentActivity() {
         pending.value = savedInstanceState?.getString("permission_step")?.let(Permission::valueOf)
         remaining = savedInstanceState?.getStringArrayList("permission_remaining").orEmpty().map(Permission::valueOf)
         refreshPermissions()
+        val appearancePrefs = getSharedPreferences("clock_ui", MODE_PRIVATE)
+        val skin = mutableStateOf(appearancePrefs.getInt("particle_glass_theme", 0).coerceIn(LiquidSkins.indices))
         setContent {
-            val skin by RuleStorage.skinIndex.collectAsState()
+            val dark = LiquidSkins[skin.value].dark
             SideEffect {
                 val bars = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
-                bars.isAppearanceLightStatusBars = skin != 1
-                bars.isAppearanceLightNavigationBars = skin != 1
+                bars.isAppearanceLightStatusBars = !dark
+                bars.isAppearanceLightNavigationBars = !dark
             }
-            MainScreen(missingPermissions.value, pending.value, ::startPermissionFlow)
+            MainScreen(missingPermissions.value, pending.value, ::startPermissionFlow, skin.value) { index ->
+                skin.value = index
+                appearancePrefs.edit().putInt("particle_glass_theme", index).apply()
+            }
         }
     }
 

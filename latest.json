@@ -1,6 +1,6 @@
 {
-  "tagName": "v0.6.0",
-  "title": "v0.6.0 硬件液态玻璃（Haze）、极度省电纯后台与铁壁0秒阻断",
-  "notes": "- 全新真硬件毛玻璃：接入 Chris Banes Haze 实时模糊库 + 05 液态玻璃质感 × pro-9 合理布局（内置光学液态玻璃 / 曜刻黑金 / 宋瓷冰玉 / 暖阳香槟 4 款皮肤）\n- 极度省电纯后台架构：取消空闲轮询协程，息屏 0 耗电，划掉主界面卡片无障碍仍独立静默守护\n- 铁壁 0 秒立即阻断：点开受控软件 1ms 内无障碍强制踢回桌面 + 锁屏页 + 全屏悬浮锁屏兜底，彻底解决锁不住\n- 保留手机自带真实软件图标、名人名言、滚轮定时全解锁、放纵日与国内免翻墙镜像在线更新",
-  "apkDownloadUrl": "https://github.com/xie-hou/discipline-clock/releases/download/v0.6.0/discipline-clock-v0.6.0.apk"
+  "tagName": "v0.7.0",
+  "title": "v0.7.0 粒子星河 × 液态玻璃重塑与 0 秒强锁深度加固",
+  "notes": "- 粒子星河表盘，轻触触发涟漪并切换名言。退出表盘或退到后台即暂停粒子。\n- 流光弥散、晨雾天际、丝绸光波、深夜极光四套背景，单层渐变液态玻璃与三栏 Dock。\n- 切页沿导航方向逐层横移淡入。\n- 0 秒强锁加固：三层前台识别、200ms 焦点兜底遮罩、冷启动恢复，并在重新强锁时清除旧宽限。",
+  "apkDownloadUrl": "https://github.com/xie-hou/discipline-clock/releases/download/v0.7.0/discipline-clock-v0.7.0.apk"
 }

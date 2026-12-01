@@ -9,6 +9,7 @@ import android.os.PowerManager
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.util.Log
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.Button
@@ -19,22 +20,35 @@ import com.discipline.clock.data.RuleStorage
 
 /** Touch-consuming fallback for systems denying background activity launches. */
 object LockFallbackOverlay {
+    private const val TAG = "LockFallbackOverlay"
     private val handler = Handler(Looper.getMainLooper())
     private var view: LinearLayout? = null
     private var manager: WindowManager? = null
     private var tick: Runnable? = null
+    private var lock: Pair<String, Long>? = null
 
-    fun show(context: Context, rule: AppRule, endMs: Long, openFull: () -> Unit, home: () -> Unit) {
-        if (!Settings.canDrawOverlays(context)) { home(); return }
+    internal val isShowing: Boolean get() = lock != null
+
+    internal fun isShowingFor(packageName: String, endMs: Long): Boolean =
+        lock == (packageName to endMs)
+
+    internal fun show(
+        context: Context,
+        service: FocusAccessibilityService?,
+        rule: AppRule,
+        endMs: Long,
+        openFull: () -> Unit,
+        home: () -> Boolean
+    ) {
         if (context.getSystemService(PowerManager::class.java)?.isInteractive != true) return
+        if (isShowingFor(rule.packageName, endMs)) return
         hide()
-        val wm = context.getSystemService(WindowManager::class.java)
         val layout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(32, 32, 32, 32)
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xF028394B.toInt(), 0xFA10151F.toInt(), 0xF0334556.toInt()))
+                intArrayOf(0xFF28394B.toInt(), 0xFF10151F.toInt(), 0xFF334556.toInt()))
             importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_YES
             isClickable = true
             isFocusableInTouchMode = true
@@ -59,25 +73,37 @@ object LockFallbackOverlay {
         })
         layout.addView(Button(context).apply {
             text = "返回桌面"
-            setOnClickListener { home(); hide() }
+            setOnClickListener { if (home()) hide() }
         })
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.OPAQUE
         )
-        if (Build.VERSION.SDK_INT >= 31) {
-            params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-            params.setBlurBehindRadius(32)
+        if (Build.VERSION.SDK_INT >= 28) {
+            params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
-        try {
-            wm.addView(layout, params)
-            manager = wm
-            view = layout
-        } catch (error: RuntimeException) {
-            android.util.Log.w("LockFallbackOverlay", "Overlay permission denied or revoked", error)
+        if (Build.VERSION.SDK_INT >= 30) params.setFitInsetsTypes(0)
+        fun attach(owner: Context, type: Int): Boolean {
+            val wm = owner.getSystemService(WindowManager::class.java) ?: return false
+            params.type = type
+            return try {
+                wm.addView(layout, params)
+                manager = wm
+                view = layout
+                lock = rule.packageName to endMs
+                true
+            } catch (error: RuntimeException) {
+                Log.w(TAG, "Unable to attach lock overlay type=$type for ${rule.packageName}", error)
+                false
+            }
+        }
+        val attached = (Settings.canDrawOverlays(context) &&
+            attach(context, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)) ||
+            (service != null && attach(service, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY))
+        if (!attached) {
+            Log.e(TAG, "No lock overlay could be attached for ${rule.packageName}")
             home()
             return
         }
@@ -109,5 +135,6 @@ object LockFallbackOverlay {
         view?.let { runCatching { manager?.removeViewImmediate(it) } }
         view = null
         manager = null
+        lock = null
     }
 }
