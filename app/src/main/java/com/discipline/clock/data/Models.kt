@@ -61,6 +61,9 @@ data class AppRule(
 
 enum class UnlockChallengeMode { TAP_BEG, ENGLISH_QUIZ }
 
+internal const val DEFAULT_ENGLISH_QUIZ_TARGET = 20
+internal val ENGLISH_QUIZ_TARGET_RANGE = 5..50
+
 /**
  * 当前前台受控应用的运行阶段
  */

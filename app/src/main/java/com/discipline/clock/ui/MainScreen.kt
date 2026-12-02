@@ -65,7 +65,6 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -107,6 +106,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.ContentScale
@@ -141,7 +142,6 @@ import com.discipline.clock.data.UsageStatsHelper
 import com.discipline.clock.lock.LockActivity
 import com.discipline.clock.service.MonitorForegroundService
 import com.discipline.clock.ui.PermissionHelper.Permission
-import com.discipline.clock.ui.theme.CardOutline
 import com.discipline.clock.ui.theme.DisciplineClockTheme
 import com.discipline.clock.ui.theme.LocalClockAtmosphere
 import com.discipline.clock.ui.theme.LocalClockFacePalette
@@ -200,6 +200,7 @@ fun MainScreen(
     val rules by RuleStorage.rules.collectAsState()
     val excludedPackages by RuleStorage.excludedPackages.collectAsState()
     val defaultUnlockMode by RuleStorage.defaultUnlockMode.collectAsState()
+    val englishQuizTarget by RuleStorage.englishQuizTarget.collectAsState()
     val schedule by RuleStorage.autoUnlockSchedule.collectAsState()
     val cheat by RuleStorage.cheatDayConfig.collectAsState()
     var resumed by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
@@ -356,11 +357,12 @@ fun MainScreen(
         val faceHeight = minOf(viewportHeight * .29f, viewportHeight - 500f).coerceIn(112f, 226f).dp
         val sceneHaze = remember { HazeState() }
         val dockHaze = remember { HazeState() }
+        val sceneBackdrop = rememberGlassBackdrop()
         val dockClearance = 78.dp
         val overlayOpen = showGuardPrompt || pickingCheatDays || managingExcluded || pickingTime ||
             categorySheet != null || editingPackage != null || updater.hasOverlay
         Box(Modifier.fillMaxSize().background(atmosphere.top)) {
-        Box(Modifier.fillMaxSize().haze(state = sceneHaze)
+        Box(Modifier.fillMaxSize().haze(state = sceneHaze).glassBackdrop(if (overlayOpen) sceneBackdrop else null)
             .then(if (overlayOpen) Modifier.clearAndSetSemantics {} else Modifier)) {
             LiquidGlassScene(dockHaze, resumed) {
             val page = tab
@@ -407,11 +409,13 @@ fun MainScreen(
                                         usage == null || scan == null -> SecondaryText("正在读取今日使用时长…")
                                         scan?.isFailure == true -> ScanError { revision++ }
                                         topApps.isEmpty() -> SecondaryText("今天还没有可显示的使用记录。")
-                                        else -> topApps.forEachIndexed { index, app ->
-                                            if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                            UsageRow(app, rulesByPackage[app.packageName]?.enabled == true, todayUsage[app.packageName],
-                                                todayUsage[topApps.first().packageName] ?: 0L, index + 1,
-                                                { editingPackage = app.packageName }, { toggleApp(app) }, compact = true)
+                                        else -> Column(Modifier.insetGlass()) {
+                                            topApps.forEachIndexed { index, app ->
+                                                if (index > 0) GlassDivider()
+                                                UsageRow(app, rulesByPackage[app.packageName]?.enabled == true, todayUsage[app.packageName],
+                                                    todayUsage[topApps.first().packageName] ?: 0L, index + 1,
+                                                    { editingPackage = app.packageName }, { toggleApp(app) }, compact = true)
+                                            }
                                         }
                                     }
                                 }
@@ -453,11 +457,13 @@ fun MainScreen(
                                                 SectionHeading(app.category.displayName, app.category.subtitle)
                                             }
                                             DashboardCard {
-                                                UsageRow(app, rulesByPackage[app.packageName]?.enabled == true,
+                                                Box(Modifier.fillMaxWidth().insetGlass().padding(horizontal = 7.dp)) {
+                                                    UsageRow(app, rulesByPackage[app.packageName]?.enabled == true,
                                                     if (usageAuthorized && usage != null) periodUsage[app.packageName] ?: 0L else null,
                                                     maxUsage,
                                                     if (ranking == Ranking.CATEGORY) null else index + 1,
-                                                    { editingPackage = app.packageName }, { toggleApp(app) })
+                                                        { editingPackage = app.packageName }, { toggleApp(app) })
+                                                }
                                             }
                                         }
                                     }
@@ -470,22 +476,29 @@ fun MainScreen(
                             }
                             layerItem("master", arrival, 1) {
                                 DashboardCard {
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Row(Modifier.fillMaxWidth().insetGlass().padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                                         SectionLabel("全局管控", "关闭后保留应用规则。", Modifier.weight(1f))
                                         DashboardSwitch(masterEnabled, {
                                             RuleStorage.setMasterEnabled(context, it)
                                             if (it) MonitorForegroundService.start(context)
                                         }, "全局管控")
                                     }
-                                    Text("锁屏默认挑战", style = MaterialTheme.typography.titleMedium)
-                                    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        UnlockChallengeMode.entries.forEach { mode ->
-                                            val selected = mode == defaultUnlockMode
-                                            Box(Modifier.weight(1f).liquidGlass(22.dp, LocalLiquidSkin.current.accent, selected)
-                                                .selectable(selected, role = Role.RadioButton) { RuleStorage.setDefaultUnlockMode(context, mode) }
-                                                .heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
-                                                Text(mode.displayName(), color = if (selected) MaterialTheme.colorScheme.primary
-                                                    else MaterialTheme.colorScheme.onSurface, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+                                    GlassDivider()
+                                    Column(Modifier.fillMaxWidth().insetGlass().padding(9.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text("锁屏默认挑战", style = MaterialTheme.typography.titleMedium)
+                                        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            UnlockChallengeMode.entries.forEach { mode ->
+                                                GlassChoice(mode.displayName(), mode == defaultUnlockMode, Modifier.weight(1f)) {
+                                                    RuleStorage.setDefaultUnlockMode(context, mode)
+                                                }
+                                            }
+                                        }
+                                        if (defaultUnlockMode == UnlockChallengeMode.ENGLISH_QUIZ) {
+                                            GlassDivider()
+                                            RuleStepper("答对解锁题数", englishQuizTarget, 5, 50, 1,
+                                                listOf(10, 15, 20, 30), { "${it}题" }) {
+                                                RuleStorage.setEnglishQuizTarget(context, it)
                                             }
                                         }
                                     }
@@ -502,7 +515,8 @@ fun MainScreen(
                             } }
                             layerItem("excluded", arrival, 4) {
                                 DashboardCard {
-                                    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { managingExcluded = true }
+                                    Row(Modifier.fillMaxWidth().insetGlass().clickable(role = Role.Button) { managingExcluded = true }
+                                        .padding(horizontal = 9.dp)
                                         .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                                         SectionLabel("应用排除名单", "已排除 ${excludedPackages.size} 个应用", Modifier.weight(1f))
                                         Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -512,7 +526,7 @@ fun MainScreen(
                             layerItem("appearance", arrival, 6) { SkinSelector(skinIndex, onSelectSkin) }
                             layerItem("sound", arrival, 7) {
                                 DashboardCard {
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Row(Modifier.fillMaxWidth().insetGlass().padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Text("滚轮机械音", Modifier.weight(1f))
                                         DashboardSwitch(sound, { toggleSound() }, "滚轮机械音")
                                     }
@@ -528,14 +542,15 @@ fun MainScreen(
                     }
                 }
             }
-            }
             Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 19.dp, end = 19.dp, bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 SnackbarHost(snackbar)
                 FloatingTabs(tab, dockHaze, selectTab)
             }
+            }
         }
-        CompositionLocalProvider(LocalOverlayHaze provides sceneHaze, LocalCardHaze provides null) {
+        CompositionLocalProvider(LocalOverlayHaze provides sceneHaze, LocalCardHaze provides null,
+            LocalGlassBackdrop provides sceneBackdrop) {
         updater.overlay()
         if (showGuardPrompt) {
             LiquidGlassCenterDialog({ showGuardPrompt = false }, "无障碍守护尚未开启") {
@@ -709,6 +724,9 @@ private fun CategoryGlyph(style: QuickCategory, color: Color, modifier: Modifier
 }
 
 @Composable
+private fun QuickCategory.adaptiveInk(): Color = if (LocalLiquidSkin.current.dark) lerp(ink, fill, .67f) else ink
+
+@Composable
 private fun HomeQuickLocks(apps: Map<AppCategory, List<InstalledAppInfo>>, enabled: Set<String>, ready: Boolean, onToggle: (AppCategory) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -716,15 +734,17 @@ private fun HomeQuickLocks(apps: Map<AppCategory, List<InstalledAppInfo>>, enabl
                 val installed = apps[style.category].orEmpty()
                 val locked = installed.isNotEmpty() && installed.all { it.packageName in enabled }
                 val available = ready && installed.isNotEmpty()
-                val tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (available) 1f else .7f)
-                Column(Modifier.weight(1f).liquidGlass(19.dp, style.fill, locked)
+                val categoryInk = style.adaptiveInk()
+                val tint = categoryInk.copy(alpha = if (available) 1f else .7f)
+                Column(Modifier.weight(1f).liquidGlass(19.dp, categoryInk, locked)
                     .clickable(enabled = available, role = Role.Button) { onToggle(style.category) }
                     .heightIn(min = 60.dp).padding(vertical = 5.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     CategoryGlyph(style, tint, Modifier.size(19.dp))
-                    Text(style.title, color = tint, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    CategoryStatus(if (locked) "已锁" else if (available) "未锁" else "暂无", locked)
+                    Text(style.title, color = if (locked) categoryInk else MaterialTheme.colorScheme.onSurface,
+                        fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    CategoryStatus(if (locked) "已锁" else if (available) "未锁" else "暂无", locked, categoryInk)
                 }
             }
         }
@@ -737,19 +757,22 @@ private fun StatusDot(color: Color) {
 }
 
 @Composable
-private fun CategoryStatus(label: String, active: Boolean) {
+private fun CategoryStatus(label: String, active: Boolean, accent: Color) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        StatusDot(if (active) LocalClockAtmosphere.current.accent else muted.copy(alpha = .55f))
-        Text(label, fontSize = 10.sp, color = muted, maxLines = 1)
+    Row(Modifier.background(if (active) accent.copy(alpha = .11f) else Color.Transparent, CircleShape)
+        .padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        StatusDot(if (active) accent else muted.copy(alpha = .55f))
+        Text(label, fontSize = 10.sp, color = if (active) accent else muted, maxLines = 1)
     }
 }
 
 @Composable
 private fun LiquidGlassScene(dockHaze: HazeState, animateWallpaper: Boolean, content: @Composable () -> Unit) {
+    val wallpaper = rememberGlassBackdrop()
     Box(Modifier.fillMaxSize()) {
-        LiquidField(animateWallpaper, Modifier.haze(state = dockHaze))
-        CompositionLocalProvider(LocalCardHaze provides dockHaze, content = content)
+        LiquidField(animateWallpaper, Modifier.haze(state = dockHaze).glassBackdrop(wallpaper))
+        CompositionLocalProvider(LocalCardHaze provides dockHaze, LocalGlassBackdrop provides wallpaper, content = content)
     }
 }
 
@@ -886,7 +909,6 @@ private fun UsageRow(
 
 @Composable
 private fun RankingSelector(active: Ranking, lockedCount: Int, onSelect: (Ranking) -> Unit) {
-    val accent = LocalClockAtmosphere.current.accent
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Ranking.entries.forEach { option ->
@@ -895,13 +917,7 @@ private fun RankingSelector(active: Ranking, lockedCount: Int, onSelect: (Rankin
                 Ranking.LOCKED -> "${option.title} ($lockedCount)"
                 else -> option.title
             }
-            val interaction = remember { MutableInteractionSource() }
-            Box(Modifier.springPress(interaction).liquidGlass(22.dp, accent, selected)
-                .selectable(selected, interaction, indication = null, role = Role.Tab) { onSelect(option) }
-                .heightIn(min = 44.dp).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
-                Text(label, color = accent, maxLines = 1, fontSize = 12.sp, style = MaterialTheme.typography.labelMedium,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
-            }
+            GlassChoice(label, selected, Modifier.heightIn(min = 44.dp), role = Role.Tab) { onSelect(option) }
         }
     }
 }
@@ -948,22 +964,23 @@ private fun ExcludedAppsSheet(
     LaunchedEffect(excluded, query) {
         listState.scrollToItem(0)
     }
-    LiquidGlassBottomSheet(onDismiss) {
+    LiquidGlassBottomSheet(onDismiss, "应用排除名单", header = { dismiss ->
+        Row(Modifier.fillMaxWidth().padding(horizontal = 19.dp), verticalAlignment = Alignment.CenterVertically) {
+            SectionLabel("应用排除名单", "已排除 ${excluded.size} 个应用 · 不计时、不锁定", Modifier.weight(1f))
+            TextButton(onClick = dismiss) { Text("完成") }
+        }
+    }) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 19.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SectionLabel("应用排除名单", "已排除 ${excluded.size} 个应用 · 不计时、不锁定", Modifier.weight(1f))
-                TextButton(onClick = onDismiss) { Text("完成") }
-            }
             GlassAppSearch(search) { search = it.replace("\n", "") }
-            LazyColumn(Modifier.fillMaxWidth().height(440.dp),
-                state = listState,
-                contentPadding = PaddingValues(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f).insetGlass(),
+                state = listState, contentPadding = PaddingValues(bottom = 12.dp)) {
                 if (apps.isEmpty()) item {
                     SecondaryText(if (installed == null) "正在读取本机应用…" else "没有匹配的应用。")
                 }
-                items(apps, key = { it.first }) { (packageName, label) ->
+                itemsIndexed(apps, key = { _, app -> app.first }) { index, (packageName, label) ->
                     val checked = packageName in excluded
-                    Row(Modifier.fillMaxWidth().liquidGlass(16.dp)
+                    if (index > 0) GlassDivider(Modifier.padding(horizontal = 10.dp))
+                    Row(Modifier.fillMaxWidth()
                         .toggleable(checked, role = Role.Checkbox) { onToggle(packageName, it) }
                         .heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -987,17 +1004,18 @@ private fun QuickCategoryRow(
             val installed = apps[style.category].orEmpty()
             val count = installed.count { it.packageName in enabled }
             val allEnabled = installed.isNotEmpty() && installed.all { it.packageName in immediate }
-            Column(Modifier.weight(1f).liquidGlass(22.dp, style.fill, allEnabled).padding(12.dp),
+            val categoryInk = style.adaptiveInk()
+            Column(Modifier.weight(1f).liquidGlass(22.dp, categoryInk, allEnabled).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CategoryGlyph(style, if (LocalLiquidSkin.current.dark) MaterialTheme.colorScheme.onSurface else style.ink,
-                        Modifier.size(25.dp))
+                    CategoryGlyph(style, categoryInk, Modifier.size(25.dp))
                     Column {
                         Text(style.title, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                        CategoryStatus(if (ready) "已锁 $count/${installed.size}" else "待扫描", count > 0)
+                        CategoryStatus(if (ready) "已锁 $count/${installed.size}" else "待扫描", count > 0, categoryInk)
                     }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                GlassDivider()
+                Row(Modifier.fillMaxWidth().insetGlass().padding(horizontal = 5.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(onClick = { onOpen(style.category) }, enabled = ready, contentPadding = PaddingValues(0.dp)) {
                         Text("管理 ›", fontSize = 12.sp)
                     }
@@ -1018,12 +1036,12 @@ private fun CheatDayControls(config: CheatDayConfig, today: LocalDate, active: B
     val names = listOf("一", "二", "三", "四", "五", "六", "日")
     val atmosphere = LocalClockAtmosphere.current
     SecondaryText(if (active) "今天暂停管控，次日零点重新判断。" else "放纵日内暂停应用管控，规则仍保留。")
-    Row(Modifier.fillMaxWidth().liquidGlass(18.dp).padding(horizontal = 12.dp, vertical = 7.dp),
+    Row(Modifier.fillMaxWidth().insetGlass().padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically) {
         SectionLabel("今天临时放纵一天", "仅当天有效，不改变每周设置。", Modifier.weight(1f))
         DashboardSwitch(config.oneOffDateKey == today.toString(), onOneOff, "今天临时放纵一天", atmosphere.accent)
     }
-    HorizontalDivider(Modifier.padding(vertical = 5.dp), color = LocalLiquidSkin.current.ink.copy(alpha = .12f))
+    GlassDivider(Modifier.padding(vertical = 3.dp))
     Text("每周固定放纵日", style = MaterialTheme.typography.labelLarge)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val dotSize = minOf(40.dp, (maxWidth - 24.dp) / days.size)
@@ -1031,10 +1049,10 @@ private fun CheatDayControls(config: CheatDayConfig, today: LocalDate, active: B
             days.forEachIndexed { index, day ->
                 val checked = day in config.weeklyDays
                 val interaction = remember { MutableInteractionSource() }
-                val tint by animateColorAsState(if (checked) atmosphere.accent else Color.Transparent,
-                    spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "weekday fill")
+                val tint by animateColorAsState(if (checked) themeChoiceFill() else Color.Transparent,
+                    tween(160, easing = FastOutSlowInEasing), label = "weekday fill")
                 Box(
-                    Modifier.size(dotSize).springPress(interaction).liquidGlass(100.dp).background(tint)
+                    Modifier.size(dotSize).liquidGlass(100.dp).clip(CircleShape).background(tint, CircleShape)
                         .semantics { contentDescription = "星期${names[index]}" }
                         .toggleable(checked, interaction, indication = null, role = Role.Checkbox) { onDay(day) },
                     contentAlignment = Alignment.Center
@@ -1066,6 +1084,39 @@ private fun DashboardCard(modifier: Modifier = Modifier, inset: Dp = 13.dp, cont
         color = Color.Transparent
     ) {
         Column(Modifier.padding(inset), verticalArrangement = Arrangement.spacedBy(4.dp)) { content() }
+    }
+}
+
+@Composable
+private fun Modifier.insetGlass(radius: Dp = 16.dp): Modifier {
+    val shape = RoundedCornerShape(radius)
+    return clip(shape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = .04f), shape)
+}
+
+@Composable
+private fun GlassDivider(modifier: Modifier = Modifier) {
+    HorizontalDivider(modifier, thickness = .6.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .13f))
+}
+
+@Composable
+private fun themeChoiceFill(): Color {
+    val primary = MaterialTheme.colorScheme.primary
+    return if (primary.luminance() <= .18f) primary else lerp(primary, Color.Black, .56f)
+}
+
+@Composable
+private fun GlassChoice(
+    label: String, selected: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true,
+    role: Role = Role.RadioButton, onClick: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Box(modifier.clip(CircleShape)
+        .background(if (selected) themeChoiceFill().copy(alpha = if (enabled) 1f else .38f)
+            else colors.onSurface.copy(alpha = .07f), CircleShape)
+        .selectable(selected, enabled = enabled, role = role, onClick = onClick)
+        .heightIn(min = 36.dp).padding(horizontal = 5.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
+        Text(label, color = if (selected) Color.White else colors.onSurface.copy(alpha = if (enabled) .9f else .38f),
+            style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -1118,11 +1169,14 @@ private fun PermissionsCard(missing: List<Permission>, pending: Permission?, onO
                 { onOpen(null) }, enabled = pending == null)
             SecondaryText("在系统页开启权限后返回，会自动进入下一项；跳过的权限可以稍后补开。")
         }
-        Permission.entries.forEach { permission ->
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                SectionLabel(permission.title, permission.purpose, Modifier.weight(1f))
-                if (permission in missing) TextButton(enabled = pending == null, onClick = { onOpen(permission) }) { Text("开启") }
-                else Icon(Icons.Outlined.CheckCircleOutline, "已开启", Modifier.size(22.dp), tint = Color(0xFF176731))
+        Column(Modifier.fillMaxWidth().insetGlass()) {
+            Permission.entries.forEachIndexed { index, permission ->
+                if (index > 0) GlassDivider(Modifier.padding(horizontal = 9.dp))
+                Row(Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SectionLabel(permission.title, permission.purpose, Modifier.weight(1f))
+                    if (permission in missing) TextButton(enabled = pending == null, onClick = { onOpen(permission) }) { Text("开启") }
+                    else Icon(Icons.Outlined.CheckCircleOutline, "已开启", Modifier.size(22.dp), tint = Color(0xFF176731))
+                }
             }
         }
         SecondaryText("开启无障碍后，可以划掉主界面卡片，守护仍在纯后台省电运行。请同时允许后台运行与自启动。")
@@ -1132,7 +1186,7 @@ private fun PermissionsCard(missing: List<Permission>, pending: Permission?, onO
 
 @Composable
 private fun CompactSetting(title: String, onOpen: () -> Unit, checked: Boolean, onToggle: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().liquidGlass(21.dp).heightIn(min = 50.dp).padding(end = 12.dp),
+    Row(Modifier.fillMaxWidth().liquidGlass(21.dp).padding(5.dp).insetGlass().heightIn(min = 44.dp).padding(end = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f).clickable(role = Role.Button, onClick = onOpen)
             .padding(horizontal = 13.dp, vertical = 15.dp), style = MaterialTheme.typography.titleMedium)
@@ -1142,8 +1196,9 @@ private fun CompactSetting(title: String, onOpen: () -> Unit, checked: Boolean, 
 
 @Composable
 private fun CompactAction(title: String, detail: String, onClick: () -> Unit, enabled: Boolean = true) {
-    Row(Modifier.fillMaxWidth().liquidGlass(21.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-        .heightIn(min = 50.dp).padding(horizontal = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().liquidGlass(21.dp).padding(5.dp).insetGlass()
+        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        .heightIn(min = 44.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
         SecondaryText(detail)
         Icon(Icons.Outlined.ChevronRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1166,18 +1221,23 @@ private fun CategorySheet(
     }
     var duration by rememberSaveable(category) { mutableStateOf<Int?>(null) }
     val visibleSelection = apps.count { it.packageName in selected }
-    LiquidGlassBottomSheet(onDismiss) {
-        LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 19.dp, end = 19.dp, bottom = 22.dp)) {
-            item("header") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(category.displayName, Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    TextButton(onClick = onDismiss) { Text("关闭") }
+    LiquidGlassBottomSheet(onDismiss, category.displayName, header = { dismiss ->
+        Column(Modifier.fillMaxWidth().padding(start = 19.dp, end = 19.dp, bottom = 8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                QuickCategory.entries.firstOrNull { it.category == category }?.let { style ->
+                    CategoryGlyph(style, style.adaptiveInk(), Modifier.size(23.dp))
                 }
-                SecondaryText(if (apps.isEmpty()) "本机没有安装这一分类的应用。" else "勾选要锁定的应用，取消勾选即可解锁。")
+                    Text(category.displayName, Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                TextButton(onClick = dismiss) { Text("关闭") }
             }
+            SecondaryText(if (apps.isEmpty()) "本机没有安装这一分类的应用。" else "勾选要锁定的应用，取消勾选即可解锁。")
+        }
+    }) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(start = 19.dp, end = 19.dp, bottom = 16.dp)) {
             if (apps.isNotEmpty()) {
                 item("selection") {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FlowRow(Modifier.fillMaxWidth().insetGlass().padding(horizontal = 7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton(enabled = visibleSelection < apps.size,
                             onClick = { selected = ArrayList(apps.map { it.packageName }) }) { Text("全选") }
                         TextButton(enabled = visibleSelection > 0,
@@ -1186,27 +1246,38 @@ private fun CategorySheet(
                             style = MaterialTheme.typography.labelLarge)
                     }
                 }
-                items(apps, key = { it.packageName }) { app ->
+                itemsIndexed(apps, key = { _, app -> app.packageName }) { index, app ->
                     val checked = app.packageName in selected
-                    Row(Modifier.fillMaxWidth().heightIn(min = 38.dp).toggleable(
+                    val rowShape = RoundedCornerShape(
+                        topStart = if (index == 0) 14.dp else 0.dp, topEnd = if (index == 0) 14.dp else 0.dp,
+                        bottomStart = if (index == apps.lastIndex) 14.dp else 0.dp,
+                        bottomEnd = if (index == apps.lastIndex) 14.dp else 0.dp
+                    )
+                    Column(Modifier.fillMaxWidth().then(if (index == 0) Modifier.padding(top = 6.dp) else Modifier)
+                        .clip(rowShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = .04f))) {
+                    if (index > 0) GlassDivider(Modifier.padding(horizontal = 9.dp))
+                    Row(Modifier.fillMaxWidth().heightIn(min = 42.dp).toggleable(
                         value = checked, role = Role.Checkbox,
                         onValueChange = { select ->
                             selected = ArrayList(if (select) selected + app.packageName else selected - app.packageName)
                         }
-                    ), horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ).padding(horizontal = 9.dp), horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
                         InstalledAppIcon(app.packageName, app.appName, size = 28.dp)
                         Text(app.appName, Modifier.weight(1f), fontSize = 12.sp)
                         Checkbox(checked = checked, onCheckedChange = null)
                     }
-                    HorizontalDivider(color = CardOutline)
+                    }
                 }
                 item("duration") {
-                    Column(Modifier.padding(top = 11.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(Modifier.padding(top = 8.dp).fillMaxWidth().insetGlass().padding(9.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("单次允许时长", style = MaterialTheme.typography.titleMedium)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        GlassDivider()
+                        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             SessionPresets.forEach { (seconds, label) ->
-                                FilterChip(selected = duration == seconds, enabled = visibleSelection > 0,
-                                    onClick = { duration = if (duration == seconds) null else seconds }, label = { Text(label) })
+                                GlassChoice(label, duration == seconds, Modifier.weight(1f), enabled = visibleSelection > 0) {
+                                    duration = if (duration == seconds) null else seconds
+                                }
                             }
                         }
                         SecondaryText(when {
@@ -1316,7 +1387,9 @@ private fun RuleEditorDialog(
     onSave: (AppRule) -> Unit,
     onDelete: (() -> Unit)?
 ) {
-    var draft by remember(initialRule.packageName) { mutableStateOf(initialRule) }
+    var draft by remember(initialRule.packageName) {
+        mutableStateOf(initialRule.copy(begTapTarget = initialRule.begTapTarget.coerceIn(50, 200)))
+    }
     var confirmDelete by remember(initialRule.packageName) { mutableStateOf(false) }
     val rule = draft
 
@@ -1332,46 +1405,56 @@ private fun RuleEditorDialog(
     }
 
     LiquidGlassCenterDialog(onDismiss, "编辑规则") {
-        Column(
-            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(rule.appName, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                if (onDelete != null) TextButton(onClick = { confirmDelete = true }) { Text("删除规则") }
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("启用管控规则", Modifier.weight(1f))
-                DashboardSwitch(rule.enabled, { draft = rule.copy(enabled = it) }, "启用管控规则")
-            }
-            SecondaryText(if (rule.singleSessionLimitSeconds == 0) "立即阻断（点开即锁）" else "单次限时 ${durationLabel(rule.singleSessionLimitSeconds)}")
-            RuleStepper("单次允许时长", rule.singleSessionLimitSeconds, 0, 3_600, 15,
-                SessionPresets.map { it.first }, ::durationLabel, presetLabels = SessionPresets.toMap()
-            ) { draft = rule.copy(singleSessionLimitSeconds = it, enabled = rule.enabled || it == 0) }
-            RuleStepper("锁定冷却时长", rule.cooldownSeconds, 30, 3_600, 30,
-                listOf(30, 300, 600, 900), ::durationLabel, testPreset = 30
-            ) { draft = rule.copy(cooldownSeconds = it) }
-            RuleStepper("求饶点击次数", rule.begTapTarget, 1, 500, 1,
-                listOf(15, 50, 100, 200), { "${it}次" }, testPreset = 15
-            ) { draft = rule.copy(begTapTarget = it) }
-            RuleStepper("点满解放时长", rule.begBonusSeconds, 60, 3_600, 60,
-                listOf(600), ::durationLabel
-            ) { draft = rule.copy(begBonusSeconds = it) }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("当天越求越难", Modifier.weight(1f))
-                Switch(rule.escalateBegTaps, { draft = rule.copy(escalateBegTaps = it) },
-                    Modifier.semantics { contentDescription = "当天越求越难" })
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            InstalledAppIcon(rule.packageName, rule.appName, size = 34.dp)
+            Text(rule.appName, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (onDelete != null) TextButton(onClick = { confirmDelete = true },
+                modifier = Modifier.height(34.dp), contentPadding = PaddingValues(horizontal = 6.dp)) {
+                Text("删除规则", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
             }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = onDismiss) { Text("取消") }
-            TextButton(onClick = { onSave(rule) }) { Text("保存") }
+        Column(
+            Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Column(Modifier.fillMaxWidth().insetGlass().padding(horizontal = 9.dp, vertical = 5.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(Modifier.fillMaxWidth().height(38.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("启用管控", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    DashboardSwitch(rule.enabled, { draft = rule.copy(enabled = it) }, "启用管控")
+                }
+                GlassDivider()
+                RuleStepper("单次时长", rule.singleSessionLimitSeconds, 0, 3_600, 15,
+                    SessionPresets.map { it.first }, { if (it == 0) "点开即锁" else shortDurationLabel(it) }
+                ) { draft = rule.copy(singleSessionLimitSeconds = it, enabled = rule.enabled || it == 0) }
+            }
+            Column(Modifier.fillMaxWidth().insetGlass().padding(horizontal = 9.dp, vertical = 5.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                RuleStepper("冷却时长", rule.cooldownSeconds, 30, 3_600, 30,
+                    listOf(30, 300, 600, 900), ::shortDurationLabel) { draft = rule.copy(cooldownSeconds = it) }
+                GlassDivider()
+                RuleStepper("求饶点击数", rule.begTapTarget, 50, 200, 1,
+                    listOf(50, 75, 100), { "${it}次" }) { draft = rule.copy(begTapTarget = it) }
+                GlassDivider()
+                RuleStepper("点满加时", rule.begBonusSeconds, 60, 3_600, 60,
+                    emptyList(), ::shortDurationLabel) { draft = rule.copy(begBonusSeconds = it) }
+                GlassDivider()
+                Row(Modifier.fillMaxWidth().height(38.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("越求越难", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    DashboardSwitch(rule.escalateBegTaps, { draft = rule.copy(escalateBegTaps = it) }, "越求越难")
+                }
+            }
+        }
+        GlassDivider()
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            PrimaryCapsule("保存规则", { onSave(rule) }, Modifier.fillMaxWidth())
+            TextButton(onClick = onDismiss, modifier = Modifier.height(34.dp), contentPadding = PaddingValues(0.dp)) { Text("取消") }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RuleStepper(
     label: String,
@@ -1381,38 +1464,37 @@ private fun RuleStepper(
     step: Int,
     presets: List<Int>,
     format: (Int) -> String,
-    testPreset: Int? = null,
-    presetLabels: Map<Int, String> = emptyMap(),
     onChange: (Int) -> Unit
 ) {
-    Column {
-        Text(label, style = MaterialTheme.typography.titleSmall)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            presets.forEach { preset ->
-                FilterChip(
-                    selected = value == preset,
-                    onClick = { onChange(preset) },
-                    label = { Text(presetLabels[preset] ?: (format(preset) + if (preset == testPreset) "(测试)" else "")) }
-                )
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            IconButton(
                 onClick = { onChange((value - step).coerceAtLeast(min)) },
                 enabled = value > min,
-                modifier = Modifier.semantics { contentDescription = "减少$label" }
-            ) { Text("−") }
-            Text(format(value), Modifier.weight(1f), textAlign = TextAlign.Center)
-            TextButton(
+                modifier = Modifier.size(33.dp).semantics { contentDescription = "减少$label" }
+            ) { Text("−", style = MaterialTheme.typography.titleMedium) }
+            Text(format(value), Modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = .08f), CircleShape)
+                .padding(horizontal = 7.dp, vertical = 3.dp), textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.labelMedium)
+            IconButton(
                 onClick = { onChange((value + step).coerceAtMost(max)) },
                 enabled = value < max,
-                modifier = Modifier.semantics { contentDescription = "增加$label" }
-            ) { Text("+") }
+                modifier = Modifier.size(33.dp).semantics { contentDescription = "增加$label" }
+            ) { Text("+", style = MaterialTheme.typography.titleMedium) }
+        }
+        if (presets.isNotEmpty()) Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            presets.forEach { preset ->
+                GlassChoice(format(preset), value == preset, Modifier.weight(1f)) { onChange(preset) }
+            }
         }
     }
 }
 
-private val SessionPresets = listOf(0 to "立即阻断（点开即锁）", 15 to "15秒测试", 900 to "15分钟", 1800 to "30分钟")
+private val SessionPresets = listOf(0 to "点开即锁", 15 to "15秒", 900 to "15分", 1800 to "30分")
+
+private fun shortDurationLabel(seconds: Int): String = if (seconds >= 60 && seconds % 60 == 0) "${seconds / 60}分" else durationLabel(seconds)
 
 private fun durationLabel(seconds: Int): String = when {
     seconds < 60 -> "${seconds}秒"

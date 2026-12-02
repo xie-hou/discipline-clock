@@ -100,6 +100,7 @@ object LockFallbackOverlay {
                 DisciplineClockTheme(skinIndex = 3) {
                     LockScreen(
                         request, nowMs, RuleStorage.autoUnlockSchedule.value, taps,
+                        configuredQuizTarget = RuleStorage.englishQuizTarget.value,
                         onBegTap = {
                             if (taps >= request.tapTarget || !acceptInteraction()) null
                             else ++taps

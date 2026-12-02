@@ -1,6 +1,6 @@
 {
-  "tagName": "v0.7.2",
-  "title": "v0.7.2 液态玻璃交互与应用排除",
-  "notes": "- 同窗液态玻璃弹层可实时透出主页，放纵日居中打开，定时全解锁使用加高循环滚轮。\n- 应用排除名单统一在设置中管理；排除的应用不进入统计、榜单或锁定。\n- 设置入口更紧凑；锁屏用单行徽章，连点求饶的波浪和光效只在胶囊内部。",
-  "apkDownloadUrl": "https://github.com/xie-hou/discipline-clock/releases/download/v0.7.2/discipline-clock-v0.7.2.apk"
+  "tagName": "v0.7.3",
+  "title": "v0.7.3 曲面液态玻璃与英语解锁",
+  "notes": "- Android 13 及以上支持玻璃边缘的曲面折射、微色散与方向高光，旧版保留磨砂效果。\n- 缩短编辑规则弹窗，恢复分类配色；管理面板可上下拖动切换高度或关闭。\n- 修复放纵日选择闪烁；默认锁屏挑战改为英语答题，目标默认 20 题、可在设置中调整。",
+  "apkDownloadUrl": "https://github.com/xie-hou/discipline-clock/releases/download/v0.7.3/discipline-clock-v0.7.3.apk"
 }

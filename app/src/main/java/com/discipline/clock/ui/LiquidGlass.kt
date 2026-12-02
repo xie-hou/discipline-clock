@@ -1,12 +1,24 @@
 package com.discipline.clock.ui
 
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.RenderEffect
+import android.graphics.RenderNode
+import android.graphics.RuntimeShader
+import android.graphics.Shader
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +35,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
@@ -38,9 +51,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.graphicsLayer
@@ -62,6 +77,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -69,18 +85,27 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.hazeChild
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 internal data class LiquidSkin(
     val name: String, val base: Color, val ink: Color, val accent: Color,
@@ -102,15 +127,167 @@ internal val LiquidSkins = listOf(
 internal val LocalLiquidSkin = compositionLocalOf { LiquidSkins[0] }
 internal val LocalCardHaze = compositionLocalOf<HazeState?> { null }
 internal val LocalOverlayHaze = compositionLocalOf<HazeState?> { null }
+internal val LocalGlassBackdrop = compositionLocalOf<GlassBackdrop?> { null }
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+internal class GlassBackdrop {
+    val layer = RenderNode("Glass backdrop")
+    var origin by mutableStateOf(Offset.Zero)
+}
+
+@Composable
+internal fun rememberGlassBackdrop(): GlassBackdrop? = remember {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) GlassBackdrop() else null
+}
+
+internal fun Modifier.glassBackdrop(backdrop: GlassBackdrop?): Modifier =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backdrop != null) captureGlassBackdrop(backdrop) else this
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private fun Modifier.captureGlassBackdrop(backdrop: GlassBackdrop): Modifier =
+    onGloballyPositioned { backdrop.origin = it.positionInRoot() }.drawWithContent {
+        val canvas = drawContext.canvas
+        if (!canvas.nativeCanvas.isHardwareAccelerated || size.minDimension < 1f) {
+            drawContent()
+            return@drawWithContent
+        }
+        val width = size.width.roundToInt()
+        val height = size.height.roundToInt()
+        backdrop.layer.setPosition(0, 0, width, height)
+        val recording = backdrop.layer.beginRecording(width, height)
+        try {
+            drawContext.canvas = Canvas(recording)
+            drawContent()
+        } finally {
+            drawContext.canvas = canvas
+            backdrop.layer.endRecording()
+        }
+        canvas.nativeCanvas.drawRenderNode(backdrop.layer)
+    }
+
+private const val RoundedRectRefractionWithDispersion = """
+uniform shader backdrop;
+uniform float2 extent;
+uniform float inset;
+uniform float radius;
+uniform float refractionHeight;
+uniform float rimWidth;
+
+float sdRoundedRect(float2 point, float2 halfExtent, float corner) {
+    float2 q = abs(point) - (halfExtent - corner);
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - corner;
+}
+
+float2 gradSdRoundedRect(float2 point, float2 halfExtent, float corner) {
+    float2 q = abs(point) - (halfExtent - corner);
+    float2 outward = max(q, 0.0);
+    float magnitude = length(outward);
+    float axis = step(q.y, q.x);
+    float2 normal = magnitude > 0.0001 ? outward / magnitude : float2(axis, 1.0 - axis);
+    return normal * (2.0 * step(float2(0.0), point) - 1.0);
+}
+
+float circleMap(float t) {
+    return 1.0 - sqrt(max(0.0, 1.0 - t * t));
+}
+
+float specularRim(float2 normal, float depth, float width) {
+    float light = dot(normal, float2(-0.707107, -0.707107));
+    float glint = 0.82 * pow(max(light, 0.0), 3.0) + 0.38 * pow(max(-light, 0.0), 4.0);
+    return (1.0 - smoothstep(0.0, width, depth)) * glint;
+}
+
+half4 main(float2 coord) {
+    float2 halfExtent = extent * 0.5;
+    float2 point = coord - inset - halfExtent;
+    float depth = max(0.0, -sdRoundedRect(point, halfExtent, radius));
+    if (depth >= refractionHeight && depth >= rimWidth) return backdrop.eval(coord);
+
+    float2 rimNormal = gradSdRoundedRect(point, halfExtent, radius);
+    float2 lensNormal = gradSdRoundedRect(point, halfExtent, min(radius * 1.5, min(halfExtent.x, halfExtent.y)));
+    float displacement = refractionHeight * 1.15 * circleMap(clamp(1.0 - depth / refractionHeight, 0.0, 1.0));
+    float2 refracted = coord + lensNormal * displacement;
+    float2 dispersion = lensNormal * (displacement * 0.085 * point.x * point.y / (halfExtent.x * halfExtent.y));
+    half4 center = backdrop.eval(refracted);
+    half3 rgb = half3(backdrop.eval(refracted + dispersion).r, center.g, backdrop.eval(refracted - dispersion).b);
+    half highlight = half(specularRim(rimNormal, depth, rimWidth));
+    return half4(mix(min(rgb, half3(center.a)), half3(1.0), highlight), mix(center.a, half(1.0), highlight));
+}
+"""
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+@Composable
+private fun Modifier.opticalGlass(backdrop: GlassBackdrop?, radius: Dp?, lens: Dp, blur: Dp): Modifier {
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    val shader = remember { runCatching { RuntimeShader(RoundedRectRefractionWithDispersion) }.getOrNull() }
+    return onGloballyPositioned { origin = it.positionInRoot() }.drawWithCache {
+        if (shader == null || size.minDimension < 1f) return@drawWithCache onDrawBehind {}
+        val width = size.width.roundToInt()
+        val height = size.height.roundToInt()
+        val lensPx = lens.toPx().coerceAtMost(size.minDimension * .46f)
+        val blurPx = blur.toPx()
+        val inset = (blurPx * 2 + lensPx * 2).roundToInt()
+        val corner = (radius?.toPx() ?: size.minDimension / 2f).coerceAtMost(size.minDimension / 2f)
+        val layer = runCatching {
+            shader.apply {
+                setFloatUniform("extent", size.width, size.height)
+                setFloatUniform("inset", inset.toFloat())
+                setFloatUniform("radius", corner)
+                setFloatUniform("refractionHeight", lensPx)
+                setFloatUniform("rimWidth", 2.dp.toPx())
+            }
+            val refraction = RenderEffect.createRuntimeShaderEffect(shader, "backdrop")
+            val vibrancy = RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.38f) }))
+            val blurEffect = RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
+            RenderNode("Glass optics").apply {
+                setPosition(0, 0, width + inset * 2, height + inset * 2)
+                setRenderEffect(RenderEffect.createChainEffect(refraction, RenderEffect.createChainEffect(vibrancy, blurEffect)))
+            }
+        }.getOrNull()
+        var lastOffset = Offset.Unspecified
+        var hadSource = false
+        onDrawBehind {
+            val canvas = drawContext.canvas.nativeCanvas
+            if (layer == null || !canvas.isHardwareAccelerated) return@onDrawBehind
+            val source = backdrop?.layer?.takeIf { it.hasDisplayList() }
+            val offset = (backdrop?.origin ?: Offset.Zero) - origin
+            if (!layer.hasDisplayList() || (source != null) != hadSource || (source != null && offset != lastOffset)) {
+                val recording = layer.beginRecording()
+                try {
+                    if (source != null) {
+                        recording.translate(inset + offset.x, inset + offset.y)
+                        recording.drawRenderNode(source)
+                    } else {
+                        recording.drawColor(0x01000000)
+                    }
+                } finally {
+                    layer.endRecording()
+                }
+                hadSource = source != null
+                lastOffset = offset
+            }
+            val checkpoint = canvas.save()
+            try {
+                canvas.translate(-inset.toFloat(), -inset.toFloat())
+                canvas.drawRenderNode(layer)
+            } finally {
+                canvas.restoreToCount(checkpoint)
+            }
+        }
+    }
+}
 
 @Composable
 internal fun Modifier.liquidGlass(
-    radius: Dp = 25.dp, category: Color? = null, active: Boolean = false, dockHaze: HazeState? = null
+    radius: Dp = 25.dp, category: Color? = null, active: Boolean = false, dockHaze: HazeState? = null,
+    refractionHeight: Dp = 11.dp
 ): Modifier {
     val shape = RoundedCornerShape(radius)
     val skin = LocalLiquidSkin.current
     val dock = dockHaze != null
     val state = dockHaze ?: LocalCardHaze.current
+    val backdrop = LocalGlassBackdrop.current
+    val optical = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     val ice = if (skin.dark) Color(0xFF15203B).copy(alpha = .34f) else Color.White.copy(alpha = .12f)
     val blur = if (state == null) Modifier else Modifier.hazeChild(
         state = state, shape = shape,
@@ -129,11 +306,15 @@ internal fun Modifier.liquidGlass(
                     cornerRadius = CornerRadius(corner + outset))
             }
         }
-    }.clip(shape).then(blur).background(ice).glassReflection(skin.dark)
+    }.clip(shape).then(blur)
+        .then(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Modifier.opticalGlass(backdrop, radius, refractionHeight, if (dock) 18.dp else 11.dp)
+        } else Modifier)
+        .background(ice).glassReflection(skin.dark)
         .then(if (category == null) Modifier else Modifier.background(Brush.linearGradient(listOf(
             category.copy(alpha = if (active) .12f else .08f), category.copy(alpha = .025f), Color.Transparent
         ))))
-        .glassRim(radius, if (skin.dark) .62f else .95f, if (skin.dark) .35f else .55f)
+        .then(if (optical) Modifier else Modifier.glassRim(radius, if (skin.dark) .62f else .95f, if (skin.dark) .35f else .55f))
 }
 
 private fun Modifier.glassReflection(dark: Boolean): Modifier = drawBehind {
@@ -146,17 +327,22 @@ private fun Modifier.glassReflection(dark: Boolean): Modifier = drawBehind {
     ))
 }
 
+@Composable
 private fun Modifier.dockGlass(state: HazeState): Modifier {
     val shape = CircleShape
     val shadowColor = Color(0xFF52688C).copy(alpha = .10f)
-    return shadow(6.dp, shape, clip = false, ambientColor = shadowColor, spotColor = shadowColor)
+    val backdrop = LocalGlassBackdrop.current
+    val base = shadow(6.dp, shape, clip = false, ambientColor = shadowColor, spotColor = shadowColor)
         .clip(shape)
         .hazeChild(
             state = state, shape = shape,
             style = HazeStyle(tint = Color.Transparent, blurRadius = 30.dp, noiseFactor = 0f)
         )
-        .background(Color.White.copy(alpha = .06f))
-        .drawWithCache {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        return base.opticalGlass(backdrop, null, 16.dp, 15.dp)
+            .background(Color.White.copy(alpha = .06f)).glassReflection(LocalLiquidSkin.current.dark)
+    }
+    return base.background(Color.White.copy(alpha = .06f)).drawWithCache {
             val corner = size.height / 2f
             val skylight = Brush.verticalGradient(
                 0f to Color.White.copy(alpha = .38f), .46f to Color.Transparent
@@ -192,12 +378,18 @@ private fun Modifier.dockGlass(state: HazeState): Modifier {
         }
 }
 
-private fun Modifier.dockPill(): Modifier = clip(CircleShape)
-    .background(Brush.verticalGradient(
+@Composable
+private fun Modifier.dockPill(): Modifier {
+    val backdrop = LocalGlassBackdrop.current
+    val base = clip(CircleShape)
+    val lens = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        base.opticalGlass(backdrop, null, 14.dp, 12.dp)
+    } else base.border(1.35.dp, Color.White.copy(alpha = .98f), CircleShape)
+    return lens.background(Brush.verticalGradient(
         0f to Color.White.copy(alpha = .56f),
         1f to Color.White.copy(alpha = .22f)
     ))
-    .border(1.35.dp, Color.White.copy(alpha = .98f), CircleShape)
+}
 
 private fun Modifier.glassRim(radius: Dp, top: Float, bottom: Float): Modifier {
     val rim = Brush.linearGradient(0f to Color.White.copy(alpha = top),
@@ -309,19 +501,11 @@ internal fun LiquidGlassCenterDialog(
 @Composable
 internal fun LiquidGlassBottomSheet(
     onDismissRequest: () -> Unit,
+    title: String = "操作面板",
+    header: @Composable ColumnScope.(() -> Unit) -> Unit = {},
     content: @Composable ColumnScope.() -> Unit
 ) {
-    LiquidGlassOverlay(onDismissRequest, bottom = true, title = "操作面板") {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
-            Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp, bottom = 8.dp)
-                .size(width = 34.dp, height = 4.dp).clip(CircleShape)
-                .background(Brush.horizontalGradient(listOf(
-                    Color.White.copy(alpha = .66f), LocalLiquidSkin.current.ink.copy(alpha = .34f),
-                    Color.White.copy(alpha = .66f)
-                ))))
-            content()
-        }
-    }
+    LiquidGlassOverlay(onDismissRequest, bottom = true, title = title, sheetHeader = header) { content() }
 }
 
 @Composable
@@ -329,6 +513,7 @@ private fun LiquidGlassOverlay(
     onDismissRequest: () -> Unit,
     bottom: Boolean,
     title: String,
+    sheetHeader: (@Composable ColumnScope.(() -> Unit) -> Unit)? = null,
     content: @Composable ColumnScope.(() -> Unit) -> Unit
 ) {
     val haze = LocalOverlayHaze.current
@@ -344,7 +529,7 @@ private fun LiquidGlassOverlay(
             closing = false
         }
     }
-    Box(Modifier.fillMaxSize(), contentAlignment = if (bottom) Alignment.BottomCenter else Alignment.Center) {
+    Box(Modifier.fillMaxSize()) {
         Box(Modifier.matchParentSize().drawBehind {
             val opacity = progress.value.coerceIn(0f, 1f)
             drawRect(Brush.radialGradient(
@@ -352,21 +537,85 @@ private fun LiquidGlassOverlay(
                 center = center, radius = size.maxDimension * .7f
             ))
         }.clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "关闭弹层", onClick = dismiss))
-        Column(
-            Modifier.imePadding().padding(horizontal = if (bottom) 0.dp else 20.dp)
-                .widthIn(max = if (bottom) 520.dp else 440.dp).fillMaxWidth()
-                .graphicsLayer {
-                    if (bottom) translationY = size.height * (1f - progress.value)
-                    else {
-                        scaleX = .88f + .12f * progress.value
-                        scaleY = scaleX
+        BoxWithConstraints(
+            Modifier.fillMaxSize().statusBarsPadding()
+                .then(if (bottom) Modifier else Modifier.navigationBarsPadding()).imePadding(),
+            contentAlignment = if (bottom) Alignment.BottomCenter else Alignment.Center
+        ) {
+            val density = LocalDensity.current
+            val collapsed = constraints.maxHeight * .66f
+            val expanded = constraints.maxHeight * .88f
+            val threshold = with(density) { 90.dp.toPx() }
+            val fling = with(density) { 700.dp.toPx() }
+            val scope = rememberCoroutineScope()
+            var visibleHeight by remember(collapsed, expanded) { mutableFloatStateOf(collapsed) }
+            var startedLow by remember { mutableStateOf(true) }
+            var dragging by remember { mutableStateOf(false) }
+            var settling by remember { mutableStateOf<Job?>(null) }
+            val midpoint = (collapsed + expanded) / 2f
+            val drag = rememberDraggableState { delta ->
+                visibleHeight = (visibleHeight - delta).coerceIn(0f, expanded)
+            }
+            val gripWidth by animateFloatAsState(if (dragging) 46f else 34f, label = "sheet grip width")
+            val enter = Modifier.graphicsLayer {
+                if (bottom) translationY = size.height * (1f - progress.value)
+                else {
+                    scaleX = .88f + .12f * progress.value
+                    scaleY = scaleX
+                }
+            }
+            val panelSize = if (bottom) {
+                val height = visibleHeight.coerceIn(collapsed, expanded)
+                Modifier.offset { IntOffset(0, (collapsed - visibleHeight).coerceAtLeast(0f).roundToInt()) }
+                    .height(with(density) { height.toDp() })
+            } else Modifier.heightIn(max = minOf(580.dp, maxHeight * .74f))
+            Column(
+                Modifier.padding(horizontal = if (bottom) 0.dp else 20.dp)
+                    .widthIn(max = if (bottom) 520.dp else 440.dp).fillMaxWidth()
+                    .then(panelSize).then(enter)
+                    .liquidGlass(28.dp, dockHaze = haze, refractionHeight = 14.dp)
+                    .semantics { paneTitle = title }
+                    .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
+                    .then(if (bottom) Modifier.navigationBarsPadding() else Modifier.padding(18.dp)),
+                verticalArrangement = Arrangement.spacedBy(if (bottom) 0.dp else 9.dp)
+            ) {
+                if (bottom && sheetHeader != null) {
+                    Column(Modifier.fillMaxWidth().draggable(
+                        state = drag, orientation = Orientation.Vertical, enabled = !closing,
+                        onDragStarted = {
+                            settling?.cancel()
+                            startedLow = visibleHeight <= midpoint
+                            dragging = true
+                        },
+                        onDragStopped = { velocity ->
+                            dragging = false
+                            if (collapsed - visibleHeight >= threshold || (startedLow && visibleHeight <= collapsed && velocity > fling)) {
+                                dismiss()
+                            } else {
+                                val target = when {
+                                    velocity < -fling -> expanded
+                                    velocity > fling -> collapsed
+                                    visibleHeight > midpoint -> expanded
+                                    else -> collapsed
+                                }
+                                settling = scope.launch {
+                                    animate(visibleHeight, target, animationSpec = spring(dampingRatio = .88f, stiffness = 510f)) { value, _ ->
+                                        visibleHeight = value
+                                    }
+                                }
+                            }
+                        }
+                    )) {
+                        Box(Modifier.fillMaxWidth().height(26.dp), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(gripWidth.dp, 4.dp).background(
+                                LocalLiquidSkin.current.ink.copy(alpha = if (dragging) .58f else .32f), CircleShape
+                            ))
+                        }
+                        sheetHeader(dismiss)
                     }
                 }
-                .liquidGlass(28.dp, dockHaze = haze)
-                .semantics { paneTitle = title }
-                .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
-                .padding(if (bottom) 0.dp else 18.dp),
-            verticalArrangement = Arrangement.spacedBy(if (bottom) 0.dp else 9.dp)
-        ) { content(dismiss) }
+                content(dismiss)
+            }
+        }
     }
 }

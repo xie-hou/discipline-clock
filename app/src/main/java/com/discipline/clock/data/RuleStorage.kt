@@ -38,6 +38,7 @@ object RuleStorage {
 
     private const val KEY_EXCLUDED_PACKAGES = "excluded_packages"
     private const val KEY_DEFAULT_UNLOCK_MODE = "default_unlock_mode"
+    private const val KEY_ENGLISH_QUIZ_TARGET = "english_quiz_target"
 
     @Volatile
     private var initialized = false
@@ -49,8 +50,11 @@ object RuleStorage {
     private val _excludedPackages = MutableStateFlow<Set<String>>(emptySet())
     val excludedPackages: StateFlow<Set<String>> = _excludedPackages.asStateFlow()
 
-    private val _defaultUnlockMode = MutableStateFlow(UnlockChallengeMode.TAP_BEG)
+    private val _defaultUnlockMode = MutableStateFlow(UnlockChallengeMode.ENGLISH_QUIZ)
     val defaultUnlockMode: StateFlow<UnlockChallengeMode> = _defaultUnlockMode.asStateFlow()
+
+    private val _englishQuizTarget = MutableStateFlow(DEFAULT_ENGLISH_QUIZ_TARGET)
+    val englishQuizTarget: StateFlow<Int> = _englishQuizTarget.asStateFlow()
 
     private val _activeSession = MutableStateFlow(ActiveSessionState())
     val activeSession: StateFlow<ActiveSessionState> = _activeSession.asStateFlow()
@@ -119,7 +123,9 @@ object RuleStorage {
         _excludedPackages.value = prefs.getStringSet(KEY_EXCLUDED_PACKAGES, emptySet()).orEmpty().toSet()
         val savedMode = prefs.getString(KEY_DEFAULT_UNLOCK_MODE, null)
         _defaultUnlockMode.value = UnlockChallengeMode.entries.firstOrNull { it.name == savedMode }
-            ?: UnlockChallengeMode.TAP_BEG
+            ?: UnlockChallengeMode.ENGLISH_QUIZ
+        _englishQuizTarget.value = prefs.getInt(KEY_ENGLISH_QUIZ_TARGET, DEFAULT_ENGLISH_QUIZ_TARGET)
+            .coerceIn(ENGLISH_QUIZ_TARGET_RANGE)
 
         // Load rules
         val rulesJson = prefs.getString(KEY_RULES, null)
@@ -396,6 +402,14 @@ object RuleStorage {
         ensureInit(context)
         prefs.edit().putString(KEY_DEFAULT_UNLOCK_MODE, mode.name).apply()
         _defaultUnlockMode.value = mode
+    }
+
+    @Synchronized
+    fun setEnglishQuizTarget(context: Context, target: Int) {
+        ensureInit(context)
+        val boundedTarget = target.coerceIn(ENGLISH_QUIZ_TARGET_RANGE)
+        prefs.edit().putInt(KEY_ENGLISH_QUIZ_TARGET, boundedTarget).apply()
+        _englishQuizTarget.value = boundedTarget
     }
 
     @Synchronized

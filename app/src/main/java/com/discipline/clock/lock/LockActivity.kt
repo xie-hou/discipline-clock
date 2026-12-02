@@ -29,6 +29,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -183,6 +184,7 @@ class LockActivity : ComponentActivity() {
                 DisciplineClockTheme(skinIndex = skinIndex) {
                     LockScreen(
                         current, nowMs, schedule, taps, ::onBegTap,
+                        configuredQuizTarget = RuleStorage.englishQuizTarget.value,
                         onQuizAnswer = ::refreshLock,
                         onChallengeComplete = ::completeChallenge,
                         onReturnHome = ::returnHome
@@ -369,6 +371,7 @@ internal fun LockScreen(
     schedule: AutoUnlockSchedule,
     taps: Int,
     onBegTap: () -> Int?,
+    configuredQuizTarget: Int,
     onQuizAnswer: () -> Boolean,
     onChallengeComplete: (Int) -> Unit,
     onReturnHome: () -> Unit
@@ -380,7 +383,9 @@ internal fun LockScreen(
     val accent = lerp(LocalLiquidSkin.current.accent, Amber, warmth.value)
     val sceneHaze = remember { HazeState() }
     val view = LocalView.current
-    val quizTarget = if (request.isPreview) 3 else 5 + 2 * request.todayBegCount.coerceIn(0, 5)
+    val formalQuizTarget = rememberSaveable { configuredQuizTarget }
+    val quizTarget = if (request.isPreview) 3 else formalQuizTarget
+    val quizTargetLabel = if (request.isPreview) "预览 $quizTarget 题 / 正式 $formalQuizTarget 题" else null
     val firstQuestion = remember { checkNotNull(EnglishQuizBank.nextQuestion(emptySet())) }
     var question by rememberSaveable(stateSaver = QuestionSaver) { mutableStateOf(firstQuestion) }
     var askedWords by rememberSaveable { mutableStateOf(arrayListOf(question.entry.word)) }
@@ -443,7 +448,7 @@ internal fun LockScreen(
                         }
                     }
                     UnlockChallengeMode.ENGLISH_QUIZ -> QuizPanel(
-                        question, answeredCorrectly, quizTarget, selectedAnswer, complete
+                        question, answeredCorrectly, quizTarget, quizTargetLabel, selectedAnswer, complete
                     ) { answer ->
                         if (!complete && selectedAnswer == null && onQuizAnswer()) {
                             selectedAnswer = answer
@@ -485,16 +490,22 @@ private fun ChallengeSwitch(
     accent: Color,
     onSelect: (UnlockChallengeMode) -> Unit
 ) {
-    Row(Modifier.fillMaxWidth().liquidGlass(40.dp).selectableGroup().padding(4.dp)) {
+    Row(
+        Modifier.fillMaxWidth().liquidGlass(40.dp).selectableGroup().padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
         UnlockChallengeMode.entries.forEach { option ->
             val selected = mode == option
             val interaction = remember { MutableInteractionSource() }
             val focused by interaction.collectIsFocusedAsState()
-            val highlight by animateFloatAsState(if (selected) 1f else 0f, tween(180), label = "mode")
+            val pressed by interaction.collectIsPressedAsState()
+            val scale by animateFloatAsState(if (pressed) .98f else 1f, tween(110), label = "tabPress")
+            val surface = if (selected) Modifier.liquidGlass(40.dp, category = accent, active = true) else Modifier
             Box(
-                Modifier.weight(1f).heightIn(min = 44.dp).clip(CircleShape)
-                    .background(Brush.verticalGradient(listOf(accent.copy(alpha = .30f * highlight), accent.copy(alpha = .10f * highlight))))
-                    .border(1.dp, accent.copy(alpha = if (focused) 1f else .58f * highlight), CircleShape)
+                Modifier.weight(1f).heightIn(min = 44.dp)
+                    .graphicsLayer { scaleX = scale; scaleY = scale }
+                    .clip(CircleShape).then(surface)
+                    .border(1.dp, if (focused) accent else Color.Transparent, CircleShape)
                     .selectable(selected, interaction, indication = null, role = Role.Tab, onClick = { onSelect(option) })
                     .padding(horizontal = 8.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center
@@ -516,25 +527,29 @@ private fun QuizPanel(
     question: EnglishQuizBank.Question,
     correct: Int,
     target: Int,
+    targetLabel: String?,
     selectedAnswer: String?,
     complete: Boolean,
     onSelect: (String) -> Unit
 ) {
     val entry = question.entry
-    Column(
-        Modifier.fillMaxWidth().liquidGlass(24.dp).padding(horizontal = 12.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        val current = (correct + if (selectedAnswer == entry.meaning) 0 else 1).coerceIn(1, target)
-        Text("第 $current / $target 题", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-        Text(entry.word, Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onSurface,
-            fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-        Text("${entry.phonetic}  ·  ${entry.pos}", color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 13.sp, textAlign = TextAlign.Center)
-        Text(entry.example, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp,
-            lineHeight = 18.sp, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(2.dp))
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            Modifier.fillMaxWidth().liquidGlass(24.dp, category = Lavender, active = true)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            val progressLabel = "已答对 $correct / $target 题"
+            Text(if (targetLabel == null) progressLabel else "$progressLabel\n$targetLabel",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, textAlign = TextAlign.Center)
+            Text(entry.word, Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            Text("${entry.phonetic}  ·  ${entry.pos}", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp, textAlign = TextAlign.Center)
+            Text(entry.example, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp,
+                lineHeight = 18.sp, textAlign = TextAlign.Center)
+        }
         question.options.forEach { answer ->
             val revealed = selectedAnswer != null
             val correctAnswer = revealed && answer == entry.meaning
@@ -547,15 +562,18 @@ private fun QuizPanel(
             val active = correctAnswer || wrongAnswer
             val interaction = remember { MutableInteractionSource() }
             val focused by interaction.collectIsFocusedAsState()
+            val pressed by interaction.collectIsPressedAsState()
+            val scale by animateFloatAsState(if (pressed) .985f else 1f, tween(110), label = "answerPress")
             val answerLabel = when {
                 correctAnswer -> "✓  $answer"
                 wrongAnswer -> "×  $answer"
                 else -> answer
             }
             Box(
-                Modifier.fillMaxWidth().heightIn(min = 44.dp).liquidGlass(18.dp)
-                    .background(Brush.verticalGradient(listOf(tint.copy(alpha = if (active) .42f else .10f), tint.copy(alpha = if (active) .17f else .03f))))
-                    .border(1.dp, tint.copy(alpha = if (active || focused) .95f else .26f), RoundedCornerShape(18.dp))
+                Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                    .graphicsLayer { scaleX = scale; scaleY = scale }
+                    .liquidGlass(16.dp, category = tint.takeIf { active }, active = active)
+                    .border(1.dp, tint.copy(alpha = if (focused) 1f else if (active) .55f else 0f), RoundedCornerShape(16.dp))
                     .semantics { if (correctAnswer) liveRegion = LiveRegionMode.Polite }
                     .clickable(interaction, indication = null, enabled = !complete && !revealed, role = Role.Button,
                         onClick = { onSelect(answer) })
@@ -597,7 +615,8 @@ private fun Aurora(warmth: State<Float>) {
 @Composable
 private fun LockCapsule(appName: String, accent: Color) {
     Row(
-        modifier = Modifier.widthIn(max = 280.dp).liquidGlass(22.dp).padding(horizontal = 15.dp, vertical = 8.dp),
+        modifier = Modifier.widthIn(max = 280.dp).liquidGlass(22.dp, category = accent)
+            .padding(horizontal = 15.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(Icons.Rounded.Lock, "已锁定", Modifier.size(15.dp), tint = accent)
@@ -693,8 +712,7 @@ private fun BegPanel(
         touch = null
         launch {
             springScale.snapTo(.96f)
-            springScale.animateTo(1.015f, tween(70, easing = FastOutSlowInEasing))
-            springScale.animateTo(1f, tween(120, easing = FastOutSlowInEasing))
+            springScale.animateTo(1f, tween(170, easing = FastOutSlowInEasing))
         }
         shimmer.snapTo(0f)
         shimmer.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
@@ -727,9 +745,9 @@ private fun BegPanel(
             .graphicsLayer {
                 scaleX = springScale.value
                 scaleY = springScale.value
-             }
-            .liquidGlass(40.dp)
+            }
             .clip(CircleShape)
+            .liquidGlass(40.dp)
             .background(tint.copy(alpha = .09f))
             .pointerInput(Unit) {
                 awaitEachGesture {
