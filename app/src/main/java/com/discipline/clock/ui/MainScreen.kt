@@ -149,7 +149,6 @@ import com.discipline.clock.ui.theme.ReadyGreen
 import com.discipline.clock.update.AppUpdater
 import com.discipline.clock.update.ReleaseInfo
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.haze
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -357,21 +356,26 @@ fun MainScreen(
         val faceHeight = minOf(viewportHeight * .29f, viewportHeight - 500f).coerceIn(112f, 226f).dp
         val sceneHaze = remember { HazeState() }
         val dockHaze = remember { HazeState() }
-        val sceneBackdrop = rememberGlassBackdrop()
+        val wallpaperHaze = remember { HazeState() }
+        val wallpaperBackdrop = rememberLiquidBackdrop()
+        val dockBackdrop = rememberLiquidBackdrop()
+        val sceneBackdrop = rememberLiquidBackdrop()
         val dockClearance = 78.dp
         val overlayOpen = showGuardPrompt || pickingCheatDays || managingExcluded || pickingTime ||
             categorySheet != null || editingPackage != null || updater.hasOverlay
         Box(Modifier.fillMaxSize().background(atmosphere.top)) {
-        Box(Modifier.fillMaxSize().haze(state = sceneHaze).glassBackdrop(if (overlayOpen) sceneBackdrop else null)
+        Box(Modifier.fillMaxSize().legacyGlassSource(sceneHaze).liquidBackdrop(if (overlayOpen) sceneBackdrop else null)
             .then(if (overlayOpen) Modifier.clearAndSetSemantics {} else Modifier)) {
-            LiquidGlassScene(dockHaze, resumed) {
+            Box(Modifier.fillMaxSize().legacyGlassSource(dockHaze).liquidBackdrop(dockBackdrop),
+                contentAlignment = Alignment.TopCenter) {
+            LiquidField(resumed, Modifier.legacyGlassSource(wallpaperHaze).liquidBackdrop(wallpaperBackdrop))
+            CompositionLocalProvider(LocalCardHaze provides wallpaperHaze, LocalGlassBackdrop provides wallpaperBackdrop) {
             val page = tab
             key(page) {
                 LazyColumn(
-                    Modifier.widthIn(max = 465.dp).fillMaxSize().statusBarsPadding().navigationBarsPadding()
-                        .padding(bottom = dockClearance),
+                    Modifier.widthIn(max = 465.dp).fillMaxSize().statusBarsPadding().navigationBarsPadding(),
                     state = when (page) { ClockTab.DIAL -> dialScroll; ClockTab.QUICK -> quickScroll; ClockTab.SETTINGS -> settingsScroll },
-                    contentPadding = PaddingValues(start = pageInset, end = pageInset, top = 8.dp, bottom = 124.dp - dockClearance),
+                    contentPadding = PaddingValues(start = pageInset, end = pageInset, top = 8.dp, bottom = dockClearance),
                     verticalArrangement = Arrangement.spacedBy(if (page == ClockTab.QUICK) 10.dp else 6.dp)
                 ) {
                     when (page) {
@@ -542,11 +546,14 @@ fun MainScreen(
                     }
                 }
             }
+            }
+            }
             Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 19.dp, end = 19.dp, bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 SnackbarHost(snackbar)
-                FloatingTabs(tab, dockHaze, selectTab)
-            }
+                CompositionLocalProvider(LocalGlassBackdrop provides dockBackdrop) {
+                    FloatingTabs(tab, dockHaze, selectTab)
+                }
             }
         }
         CompositionLocalProvider(LocalOverlayHaze provides sceneHaze, LocalCardHaze provides null,
@@ -764,15 +771,6 @@ private fun CategoryStatus(label: String, active: Boolean, accent: Color) {
         horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         StatusDot(if (active) accent else muted.copy(alpha = .55f))
         Text(label, fontSize = 10.sp, color = if (active) accent else muted, maxLines = 1)
-    }
-}
-
-@Composable
-private fun LiquidGlassScene(dockHaze: HazeState, animateWallpaper: Boolean, content: @Composable () -> Unit) {
-    val wallpaper = rememberGlassBackdrop()
-    Box(Modifier.fillMaxSize()) {
-        LiquidField(animateWallpaper, Modifier.haze(state = dockHaze).glassBackdrop(wallpaper))
-        CompositionLocalProvider(LocalCardHaze provides dockHaze, LocalGlassBackdrop provides wallpaper, content = content)
     }
 }
 

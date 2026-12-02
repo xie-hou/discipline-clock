@@ -2,11 +2,13 @@ package com.discipline.clock.ui
 
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
+import android.graphics.BlendMode
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.Animatable
@@ -50,7 +52,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,7 +59,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -93,6 +93,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -102,6 +103,7 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.haze
 import dev.chrisbanes.haze.hazeChild
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -127,25 +129,28 @@ internal val LiquidSkins = listOf(
 internal val LocalLiquidSkin = compositionLocalOf { LiquidSkins[0] }
 internal val LocalCardHaze = compositionLocalOf<HazeState?> { null }
 internal val LocalOverlayHaze = compositionLocalOf<HazeState?> { null }
-internal val LocalGlassBackdrop = compositionLocalOf<GlassBackdrop?> { null }
+internal val LocalGlassBackdrop = compositionLocalOf<LiquidBackdrop?> { null }
+
+internal fun Modifier.legacyGlassSource(state: HazeState): Modifier =
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) haze(state) else this
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-internal class GlassBackdrop {
-    val layer = RenderNode("Glass backdrop")
-    var origin by mutableStateOf(Offset.Zero)
+internal class LiquidBackdrop {
+    val layer = RenderNode("Liquid backdrop")
+    var coordinates by mutableStateOf<LayoutCoordinates?>(null)
 }
 
 @Composable
-internal fun rememberGlassBackdrop(): GlassBackdrop? = remember {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) GlassBackdrop() else null
+internal fun rememberLiquidBackdrop(): LiquidBackdrop? = remember {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) LiquidBackdrop() else null
 }
 
-internal fun Modifier.glassBackdrop(backdrop: GlassBackdrop?): Modifier =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backdrop != null) captureGlassBackdrop(backdrop) else this
+internal fun Modifier.liquidBackdrop(backdrop: LiquidBackdrop?): Modifier =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backdrop != null) captureLiquidBackdrop(backdrop) else this
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private fun Modifier.captureGlassBackdrop(backdrop: GlassBackdrop): Modifier =
-    onGloballyPositioned { backdrop.origin = it.positionInRoot() }.drawWithContent {
+private fun Modifier.captureLiquidBackdrop(backdrop: LiquidBackdrop): Modifier =
+    onGloballyPositioned { backdrop.coordinates = it }.drawWithContent {
         val canvas = drawContext.canvas
         if (!canvas.nativeCanvas.isHardwareAccelerated || size.minDimension < 1f) {
             drawContent()
@@ -165,12 +170,15 @@ private fun Modifier.captureGlassBackdrop(backdrop: GlassBackdrop): Modifier =
         canvas.nativeCanvas.drawRenderNode(backdrop.layer)
     }
 
-private const val RoundedRectRefractionWithDispersion = """
+private const val RoundedRectRefractionWithDispersionShader = """
 uniform shader backdrop;
 uniform float2 extent;
-uniform float inset;
+uniform float padding;
+uniform float2 sampleMin;
+uniform float2 sampleMax;
 uniform float radius;
 uniform float refractionHeight;
+uniform float refractionAmount;
 uniform float rimWidth;
 
 float sdRoundedRect(float2 point, float2 halfExtent, float corner) {
@@ -191,84 +199,118 @@ float circleMap(float t) {
     return 1.0 - sqrt(max(0.0, 1.0 - t * t));
 }
 
-float specularRim(float2 normal, float depth, float width) {
+half3 ambientHighlight(half3 rgb, half alpha, float2 normal, float depth) {
     float light = dot(normal, float2(-0.707107, -0.707107));
-    float glint = 0.82 * pow(max(light, 0.0), 3.0) + 0.38 * pow(max(-light, 0.0), 4.0);
-    return (1.0 - smoothstep(0.0, width, depth)) * glint;
+    float face = max(0.0, light);
+    float reverse = max(0.0, -light);
+    float edge = 1.0 - smoothstep(0.0, rimWidth, depth);
+    float shoulder = 1.0 - smoothstep(rimWidth * 0.35, rimWidth * 3.5, depth);
+    half glint = half(edge * (0.90 * face * face + 0.24 * reverse * reverse));
+    half shade = half(0.20 * reverse * shoulder);
+    return mix(rgb * (1.0 - shade), half3(alpha), glint);
+}
+
+float2 safeSample(float2 coord, float2 delta) {
+    float2 base = clamp(coord, sampleMin, sampleMax);
+    float2 room = mix(base - sampleMin, sampleMax - base, step(float2(0.0), delta));
+    float2 fraction = mix(float2(1.0), room / max(abs(delta), float2(0.001)), step(float2(0.001), abs(delta)));
+    float scale = min(1.0, min(fraction.x, fraction.y));
+    return clamp(base + delta * scale, sampleMin, sampleMax);
 }
 
 half4 main(float2 coord) {
     float2 halfExtent = extent * 0.5;
-    float2 point = coord - inset - halfExtent;
+    float2 point = coord - padding - halfExtent;
     float depth = max(0.0, -sdRoundedRect(point, halfExtent, radius));
-    if (depth >= refractionHeight && depth >= rimWidth) return backdrop.eval(coord);
+    if (depth >= refractionHeight) return backdrop.eval(clamp(coord, sampleMin, sampleMax));
 
-    float2 rimNormal = gradSdRoundedRect(point, halfExtent, radius);
-    float2 lensNormal = gradSdRoundedRect(point, halfExtent, min(radius * 1.5, min(halfExtent.x, halfExtent.y)));
-    float displacement = refractionHeight * 1.15 * circleMap(clamp(1.0 - depth / refractionHeight, 0.0, 1.0));
-    float2 refracted = coord + lensNormal * displacement;
-    float2 dispersion = lensNormal * (displacement * 0.085 * point.x * point.y / (halfExtent.x * halfExtent.y));
-    half4 center = backdrop.eval(refracted);
-    half3 rgb = half3(backdrop.eval(refracted + dispersion).r, center.g, backdrop.eval(refracted - dispersion).b);
-    half highlight = half(specularRim(rimNormal, depth, rimWidth));
-    return half4(mix(min(rgb, half3(center.a)), half3(1.0), highlight), mix(center.a, half(1.0), highlight));
+    float2 normal = gradSdRoundedRect(point, halfExtent, radius);
+    float2 sphere = point / halfExtent;
+    float2 depthNormal = mix(normal, sphere, 0.27);
+    float profile = circleMap(clamp(1.0 - depth / refractionHeight, 0.0, 1.0));
+    float2 delta = -depthNormal * (refractionAmount * profile);
+    float fringe = 0.060 * (0.35 + 0.65 * abs(sphere.x * sphere.y));
+    half4 center = backdrop.eval(safeSample(coord, delta));
+    half red = backdrop.eval(safeSample(coord, delta * (1.0 + fringe))).r;
+    half blue = backdrop.eval(safeSample(coord, delta * (1.0 - fringe))).b;
+    half3 rgb = min(half3(red, center.g, blue), half3(center.a));
+    return half4(ambientHighlight(rgb, center.a, normal, depth), center.a);
 }
 """
 
+private enum class GlassOptics(val blur: Dp, val depth: Dp, val bend: Dp, val scatter: Float) {
+    Card(8.dp, 15.dp, 26.dp, 1f), Dock(3.dp, 17.dp, 28.dp, .57f),
+    Pill(3.dp, 13.dp, 22.dp, .57f), Sheet(17.dp, 18.dp, 34.dp, .84f)
+}
+
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @Composable
-private fun Modifier.opticalGlass(backdrop: GlassBackdrop?, radius: Dp?, lens: Dp, blur: Dp): Modifier {
-    var origin by remember { mutableStateOf(Offset.Zero) }
-    val shader = remember { runCatching { RuntimeShader(RoundedRectRefractionWithDispersion) }.getOrNull() }
-    return onGloballyPositioned { origin = it.positionInRoot() }.drawWithCache {
-        if (shader == null || size.minDimension < 1f) return@drawWithCache onDrawBehind {}
+private fun Modifier.opticalGlass(backdrop: LiquidBackdrop, radius: Dp?, optics: GlassOptics): Modifier {
+    var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val shader = remember {
+        runCatching { RuntimeShader(RoundedRectRefractionWithDispersionShader) }
+            .onFailure { Log.e("LiquidBackdrop", "RuntimeShader initialization failed", it) }.getOrNull()
+    }
+    if (shader == null) return this
+    return onGloballyPositioned { coordinates = it }.drawWithCache {
+        if (size.minDimension < 1f) return@drawWithCache onDrawBehind {}
         val width = size.width.roundToInt()
         val height = size.height.roundToInt()
-        val lensPx = lens.toPx().coerceAtMost(size.minDimension * .46f)
-        val blurPx = blur.toPx()
-        val inset = (blurPx * 2 + lensPx * 2).roundToInt()
+        val lensPx = optics.depth.toPx().coerceAtMost(size.minDimension * .46f)
+        val amount = optics.bend.toPx().coerceAtMost(size.minDimension * .65f)
+        val blurPx = optics.blur.toPx()
+        val padding = (blurPx * 3f + 2f).roundToInt()
+        val bufferWidth = width + padding * 2
+        val bufferHeight = height + padding * 2
         val corner = (radius?.toPx() ?: size.minDimension / 2f).coerceAtMost(size.minDimension / 2f)
-        val layer = runCatching {
-            shader.apply {
-                setFloatUniform("extent", size.width, size.height)
-                setFloatUniform("inset", inset.toFloat())
-                setFloatUniform("radius", corner)
-                setFloatUniform("refractionHeight", lensPx)
-                setFloatUniform("rimWidth", 2.dp.toPx())
-            }
-            val refraction = RenderEffect.createRuntimeShaderEffect(shader, "backdrop")
-            val vibrancy = RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.38f) }))
-            val blurEffect = RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
-            RenderNode("Glass optics").apply {
-                setPosition(0, 0, width + inset * 2, height + inset * 2)
-                setRenderEffect(RenderEffect.createChainEffect(refraction, RenderEffect.createChainEffect(vibrancy, blurEffect)))
-            }
-        }.getOrNull()
+        val vibrancy = RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.40f) }))
+        val blur = RenderEffect.createBlurEffect(blurPx, blurPx, vibrancy, Shader.TileMode.CLAMP)
+        val transmission = if (optics.scatter == 1f) blur else {
+            val scattered = RenderEffect.createColorFilterEffect(
+                ColorMatrixColorFilter(ColorMatrix().apply { setScale(1f, 1f, 1f, optics.scatter) }), blur
+            )
+            RenderEffect.createBlendModeEffect(vibrancy, scattered, BlendMode.SRC_OVER)
+        }
+        val layer = RenderNode("Liquid optics").apply { setPosition(0, 0, bufferWidth, bufferHeight) }
+        val rimPx = 1.55.dp.toPx()
         var lastOffset = Offset.Unspecified
-        var hadSource = false
+        var lastBounds: Rect? = null
         onDrawBehind {
             val canvas = drawContext.canvas.nativeCanvas
-            if (layer == null || !canvas.isHardwareAccelerated) return@onDrawBehind
-            val source = backdrop?.layer?.takeIf { it.hasDisplayList() }
-            val offset = (backdrop?.origin ?: Offset.Zero) - origin
-            if (!layer.hasDisplayList() || (source != null) != hadSource || (source != null && offset != lastOffset)) {
+            if (!canvas.isHardwareAccelerated || !backdrop.layer.hasDisplayList()) return@onDrawBehind
+            val sourceCoordinates = backdrop.coordinates?.takeIf { it.isAttached } ?: return@onDrawBehind
+            val targetCoordinates = coordinates?.takeIf { it.isAttached } ?: return@onDrawBehind
+            val offset = sourceCoordinates.positionInRoot() - targetCoordinates.positionInRoot() + Offset(padding.toFloat(), padding.toFloat())
+            val bounds = Rect(maxOf(.5f, offset.x + .5f), maxOf(.5f, offset.y + .5f),
+                minOf(bufferWidth - .5f, offset.x + backdrop.layer.width - .5f),
+                minOf(bufferHeight - .5f, offset.y + backdrop.layer.height - .5f))
+            if (bounds.isEmpty) return@onDrawBehind
+            if (bounds != lastBounds) {
+                shader.setFloatUniform("extent", size.width, size.height)
+                shader.setFloatUniform("padding", padding.toFloat())
+                shader.setFloatUniform("sampleMin", bounds.left, bounds.top)
+                shader.setFloatUniform("sampleMax", bounds.right, bounds.bottom)
+                shader.setFloatUniform("radius", corner)
+                shader.setFloatUniform("refractionHeight", lensPx)
+                shader.setFloatUniform("refractionAmount", amount)
+                shader.setFloatUniform("rimWidth", rimPx)
+                val refraction = RenderEffect.createRuntimeShaderEffect(shader, "backdrop")
+                layer.setRenderEffect(RenderEffect.createChainEffect(refraction, transmission))
+                lastBounds = bounds
+            }
+            if (!layer.hasDisplayList() || offset != lastOffset) {
                 val recording = layer.beginRecording()
                 try {
-                    if (source != null) {
-                        recording.translate(inset + offset.x, inset + offset.y)
-                        recording.drawRenderNode(source)
-                    } else {
-                        recording.drawColor(0x01000000)
-                    }
+                    recording.translate(offset.x, offset.y)
+                    recording.drawRenderNode(backdrop.layer)
                 } finally {
                     layer.endRecording()
                 }
-                hadSource = source != null
                 lastOffset = offset
             }
             val checkpoint = canvas.save()
             try {
-                canvas.translate(-inset.toFloat(), -inset.toFloat())
+                canvas.translate(-padding.toFloat(), -padding.toFloat())
                 canvas.drawRenderNode(layer)
             } finally {
                 canvas.restoreToCount(checkpoint)
@@ -279,42 +321,28 @@ private fun Modifier.opticalGlass(backdrop: GlassBackdrop?, radius: Dp?, lens: D
 
 @Composable
 internal fun Modifier.liquidGlass(
-    radius: Dp = 25.dp, category: Color? = null, active: Boolean = false, dockHaze: HazeState? = null,
-    refractionHeight: Dp = 11.dp
+    radius: Dp = 25.dp, category: Color? = null, active: Boolean = false, overlayHaze: HazeState? = null
 ): Modifier {
-    val shape = RoundedCornerShape(radius)
     val skin = LocalLiquidSkin.current
-    val dock = dockHaze != null
-    val state = dockHaze ?: LocalCardHaze.current
-    val backdrop = LocalGlassBackdrop.current
-    val optical = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-    val ice = if (skin.dark) Color(0xFF15203B).copy(alpha = .34f) else Color.White.copy(alpha = .12f)
-    val blur = if (state == null) Modifier else Modifier.hazeChild(
-        state = state, shape = shape,
-        style = HazeStyle(tint = Color.Transparent, blurRadius = if (dock) 28.dp else 20.dp, noiseFactor = .015f)
-    )
+    val overlay = overlayHaze != null
+    val state = overlayHaze ?: LocalCardHaze.current
     return drawBehind {
         val corner = radius.toPx().coerceAtMost(size.minDimension / 2f)
         val silhouette = Path().apply { addRoundRect(RoundRect(Rect(Offset.Zero, size), CornerRadius(corner))) }
-        val drop = if (dock) 1.5.dp.toPx() else 1.dp.toPx()
+        val drop = if (overlay) 1.5.dp.toPx() else 1.dp.toPx()
         clipPath(silhouette, ClipOp.Difference) {
             for (step in 3 downTo 1) {
                 val outset = .65.dp.toPx() * step
-                drawRoundRect(Color(0xFF344579).copy(alpha = if (dock) .045f else .035f),
+                drawRoundRect(Color(0xFF344579).copy(alpha = if (overlay) .045f else .035f),
                     topLeft = Offset(-outset, drop - outset),
                     size = Size(size.width + outset * 2f, size.height + outset * 2f),
                     cornerRadius = CornerRadius(corner + outset))
             }
         }
-    }.clip(shape).then(blur)
-        .then(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Modifier.opticalGlass(backdrop, radius, refractionHeight, if (dock) 18.dp else 11.dp)
-        } else Modifier)
-        .background(ice).glassReflection(skin.dark)
+    }.glassMaterial(radius, state, if (overlay) GlassOptics.Sheet else GlassOptics.Card, skin.dark)
         .then(if (category == null) Modifier else Modifier.background(Brush.linearGradient(listOf(
             category.copy(alpha = if (active) .12f else .08f), category.copy(alpha = .025f), Color.Transparent
         ))))
-        .then(if (optical) Modifier else Modifier.glassRim(radius, if (skin.dark) .62f else .95f, if (skin.dark) .35f else .55f))
 }
 
 private fun Modifier.glassReflection(dark: Boolean): Modifier = drawBehind {
@@ -329,66 +357,33 @@ private fun Modifier.glassReflection(dark: Boolean): Modifier = drawBehind {
 
 @Composable
 private fun Modifier.dockGlass(state: HazeState): Modifier {
-    val shape = CircleShape
-    val shadowColor = Color(0xFF52688C).copy(alpha = .10f)
-    val backdrop = LocalGlassBackdrop.current
-    val base = shadow(6.dp, shape, clip = false, ambientColor = shadowColor, spotColor = shadowColor)
-        .clip(shape)
-        .hazeChild(
-            state = state, shape = shape,
-            style = HazeStyle(tint = Color.Transparent, blurRadius = 30.dp, noiseFactor = 0f)
-        )
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        return base.opticalGlass(backdrop, null, 16.dp, 15.dp)
-            .background(Color.White.copy(alpha = .06f)).glassReflection(LocalLiquidSkin.current.dark)
-    }
-    return base.background(Color.White.copy(alpha = .06f)).drawWithCache {
-            val corner = size.height / 2f
-            val skylight = Brush.verticalGradient(
-                0f to Color.White.copy(alpha = .38f), .46f to Color.Transparent
-            )
-            val outerRim = Brush.linearGradient(
-                0f to Color.White.copy(alpha = .98f),
-                .50f to Color.White.copy(alpha = .34f),
-                1f to Color.White.copy(alpha = .72f),
-                start = Offset.Zero,
-                end = Offset(size.width, size.height)
-            )
-            val outerStroke = Stroke(1.4.dp.toPx())
-            val outerInset = outerStroke.width / 2f
-            val innerInset = 2.dp.toPx()
-            val innerRim = Brush.verticalGradient(
-                0f to Color.White.copy(alpha = .55f), .52f to Color.Transparent,
-                startY = innerInset, endY = size.height - innerInset
-            )
-            val innerStroke = Stroke(1.dp.toPx())
-            onDrawBehind {
-                drawRoundRect(skylight, cornerRadius = CornerRadius(corner))
-                drawRoundRect(
-                    outerRim, Offset(outerInset, outerInset),
-                    Size(size.width - 2f * outerInset, size.height - 2f * outerInset),
-                    CornerRadius(corner - outerInset), style = outerStroke
-                )
-                drawRoundRect(
-                    innerRim, Offset(innerInset, innerInset),
-                    Size(size.width - 2f * innerInset, size.height - 2f * innerInset),
-                    CornerRadius(corner - innerInset), style = innerStroke
-                )
-            }
-        }
+    val skin = LocalLiquidSkin.current
+    val shadowColor = Color(0xFF52688C).copy(alpha = .14f)
+    return shadow(7.dp, CircleShape, clip = false, ambientColor = shadowColor, spotColor = shadowColor)
+        .glassMaterial(null, state, GlassOptics.Dock, skin.dark)
 }
 
 @Composable
 private fun Modifier.dockPill(): Modifier {
+    val skin = LocalLiquidSkin.current
+    val tint = if (skin.dark) Color.White.copy(alpha = .09f) else skin.accent.copy(alpha = .09f)
+    return glassMaterial(null, null, GlassOptics.Pill, skin.dark).background(tint)
+}
+
+@Composable
+private fun Modifier.glassMaterial(radius: Dp?, haze: HazeState?, optics: GlassOptics, dark: Boolean): Modifier {
     val backdrop = LocalGlassBackdrop.current
-    val base = clip(CircleShape)
-    val lens = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        base.opticalGlass(backdrop, null, 14.dp, 12.dp)
-    } else base.border(1.35.dp, Color.White.copy(alpha = .98f), CircleShape)
-    return lens.background(Brush.verticalGradient(
-        0f to Color.White.copy(alpha = .56f),
-        1f to Color.White.copy(alpha = .22f)
-    ))
+    val shape = radius?.let { RoundedCornerShape(it) } ?: CircleShape
+    val surface = if (dark) Color(0xFF10182E).copy(alpha = .18f) else Color.White.copy(alpha = .10f)
+    val base = clip(shape)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backdrop != null) {
+        return base.opticalGlass(backdrop, radius, optics).background(surface)
+    }
+    val mist = if (haze != null && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        Modifier.hazeChild(haze, shape, HazeStyle(tint = surface, blurRadius = if (optics == GlassOptics.Card) 20.dp else 26.dp,
+            noiseFactor = .015f))
+    } else Modifier.background(surface)
+    return base.then(mist).glassReflection(dark).glassRim(radius ?: 1000.dp, if (dark) .60f else .88f, .30f)
 }
 
 private fun Modifier.glassRim(radius: Dp, top: Float, bottom: Float): Modifier {
@@ -412,49 +407,78 @@ internal fun FloatingTabs(active: ClockTab, hazeState: HazeState, onSelect: (Clo
     val atmosphere = LocalClockAtmosphere.current
     val haptics = LocalHapticFeedback.current
     val select by rememberUpdatedState(onSelect)
-    var pressed by remember { mutableIntStateOf(-1) }
-    val position by animateFloatAsState(
-        active.ordinal.toFloat(), spring(dampingRatio = .82f, stiffness = 620f), label = "dock position"
-    )
-    val pressScale by animateFloatAsState(
-        if (pressed >= 0) .95f else 1f, spring(dampingRatio = .82f, stiffness = 620f), label = "dock press"
-    )
+    val currentTab by rememberUpdatedState(active)
+    var finger by remember { mutableStateOf(Offset.Unspecified) }
+    var touch by remember { mutableStateOf(Offset.Zero) }
+    var stretch by remember { mutableFloatStateOf(0f) }
+    val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+    val rtl = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
     val count = ClockTab.entries.size
+    val position by animateFloatAsState(
+        if (finger == Offset.Unspecified) active.ordinal.toFloat() else finger.x,
+        spring(dampingRatio = .83f, stiffness = 780f), label = "dock position"
+    )
+    val pressure by animateFloatAsState(
+        if (finger == Offset.Unspecified) 0f else 1f, spring(dampingRatio = .68f, stiffness = 530f), label = "dock pressure"
+    )
+    val pull by animateFloatAsState(stretch, spring(dampingRatio = .75f, stiffness = 680f), label = "dock stretch")
     Surface(
         Modifier.widthIn(max = 332.dp).fillMaxWidth().dockGlass(hazeState),
         shape = CircleShape, color = Color.Transparent
     ) {
-        Box(Modifier.padding(5.dp).pointerInput(haptics) {
-            fun track(x: Float) {
-                val index = (x / size.width.coerceAtLeast(1) * count).toInt().coerceIn(0, count - 1)
-                if (pressed != index) {
-                    pressed = index
-                    select(ClockTab.entries[index])
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                }
-            }
+        Box(Modifier.padding(5.dp).pointerInput(haptics, rtl) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val tabWidth = size.width.toFloat().coerceAtLeast(1f) / count
+                fun tabPosition(point: Offset): Float {
+                    val directionX = if (rtl) size.width - point.x else point.x
+                    return directionX / tabWidth - .5f
+                }
+                var lastTab = currentTab.ordinal
+                fun track(point: Offset, delta: Float) {
+                    val raw = tabPosition(point)
+                    touch = point
+                    finger = Offset(raw.coerceIn(0f, count - 1f), 0f)
+                    stretch = (kotlin.math.abs(delta) / tabWidth * 4f + kotlin.math.abs(raw - finger.x)).coerceIn(0f, 1f)
+                    val index = finger.x.roundToInt()
+                    if (lastTab != index) {
+                        lastTab = index
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                }
                 try {
-                    track(down.position.x)
+                    track(down.position, 0f)
                     down.consume()
                     while (true) {
                         val change = awaitPointerEvent(PointerEventPass.Initial).changes
                             .firstOrNull { it.id == down.id } ?: break
                         change.consume()
-                        if (!change.pressed) break
-                        track(change.position.x)
+                        if (!change.pressed) {
+                            if (change.position.y in -size.height.toFloat()..size.height * 2f) select(ClockTab.entries[lastTab])
+                            break
+                        }
+                        track(change.position, change.position.x - change.previousPosition.x)
                     }
                 } finally {
-                    pressed = -1
+                    finger = Offset.Unspecified
+                    stretch = 0f
                 }
             }
         }) {
             BoxWithConstraints(Modifier.matchParentSize()) {
                 val pillWidth = maxWidth / count
-                Box(Modifier.offset(x = pillWidth * position).width(pillWidth).height(maxHeight)
-                    .graphicsLayer { scaleX = pressScale
-                        scaleY = pressScale }.dockPill())
+                val expansion = (4f * pressure + 8f * pull).dp
+                val compression = (3f * pressure + 4f * pull).dp
+                Box(Modifier.offset(x = pillWidth * position - expansion / 2f, y = compression / 2f)
+                    .width(pillWidth + expansion).height(maxHeight - compression).dockPill().drawBehind {
+                        if (pressure > .001f) {
+                            val left = if (rtl) (maxWidth - pillWidth * (position + 1f)).toPx() else (pillWidth * position).toPx()
+                            val point = Offset((touch.x - left + expansion.toPx() / 2f).coerceIn(0f, size.width),
+                                (touch.y - compression.toPx() / 2f).coerceIn(0f, size.height))
+                            drawRect(Brush.radialGradient(listOf(Color.White.copy(alpha = .42f * pressure), Color.Transparent),
+                                center = point, radius = size.height * 1.2f))
+                        }
+                    })
             }
             Row(Modifier.selectableGroup()) {
                 ClockTab.entries.forEach { tab ->
@@ -557,12 +581,9 @@ private fun LiquidGlassOverlay(
                 visibleHeight = (visibleHeight - delta).coerceIn(0f, expanded)
             }
             val gripWidth by animateFloatAsState(if (dragging) 46f else 34f, label = "sheet grip width")
-            val enter = Modifier.graphicsLayer {
-                if (bottom) translationY = size.height * (1f - progress.value)
-                else {
-                    scaleX = .88f + .12f * progress.value
-                    scaleY = scaleX
-                }
+            val enter = Modifier.offset {
+                val motion = 1f - progress.value
+                IntOffset(0, ((if (bottom) visibleHeight else 12.dp.toPx()) * motion).roundToInt())
             }
             val panelSize = if (bottom) {
                 val height = visibleHeight.coerceIn(collapsed, expanded)
@@ -573,7 +594,7 @@ private fun LiquidGlassOverlay(
                 Modifier.padding(horizontal = if (bottom) 0.dp else 20.dp)
                     .widthIn(max = if (bottom) 520.dp else 440.dp).fillMaxWidth()
                     .then(panelSize).then(enter)
-                    .liquidGlass(28.dp, dockHaze = haze, refractionHeight = 14.dp)
+                    .liquidGlass(28.dp, overlayHaze = haze)
                     .semantics { paneTitle = title }
                     .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
                     .then(if (bottom) Modifier.navigationBarsPadding() else Modifier.padding(18.dp)),

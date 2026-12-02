@@ -1,6 +1,6 @@
 {
-  "tagName": "v0.7.3",
-  "title": "v0.7.3 曲面液态玻璃与英语解锁",
-  "notes": "- Android 13 及以上支持玻璃边缘的曲面折射、微色散与方向高光，旧版保留磨砂效果。\n- 缩短编辑规则弹窗，恢复分类配色；管理面板可上下拖动切换高度或关闭。\n- 修复放纵日选择闪烁；默认锁屏挑战改为英语答题，目标默认 20 题、可在设置中调整。",
-  "apkDownloadUrl": "https://github.com/xie-hou/discipline-clock/releases/download/v0.7.3/discipline-clock-v0.7.3.apk"
+  "tagName": "v0.7.4",
+  "title": "v0.7.4 实时液态玻璃",
+  "notes": "- Android 13 及以上实时采样壁纸、滚动列表和弹层背后的页面，让图标和文字在玻璃边缘产生折射与微色散。\n- 底栏采用低模糊，并为按压和拖动加入水滴弹性与触点高光；旧版系统保留磨砂效果。",
+  "apkDownloadUrl": "https://github.com/xie-hou/discipline-clock/releases/download/v0.7.4/discipline-clock-v0.7.4.apk"
 }
