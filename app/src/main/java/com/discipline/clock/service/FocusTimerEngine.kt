@@ -34,6 +34,14 @@ object FocusTimerEngine {
     private var appContext: Context? = null
     private var screenOff = false
 
+    init {
+        scope.launch {
+            RuleStorage.excludedPackages.collect { packages ->
+                if (foregroundPackage?.let { it in packages } == true) clearSession()
+            }
+        }
+    }
+
     fun onScreenOff() = onMain {
         screenOff = true
         cancelTimer()
@@ -63,6 +71,10 @@ object FocusTimerEngine {
             if (screenOff || appContext.getSystemService(PowerManager::class.java)?.isInteractive == false) return@onMain
             if (checkAutoUnlock(appContext) || checkCheatDay()) return@onMain
             if (!RuleStorage.masterEnabled.value) {
+                clearSession()
+                return@onMain
+            }
+            if (RuleStorage.isPackageExcluded(packageName)) {
                 clearSession()
                 return@onMain
             }
@@ -157,6 +169,7 @@ object FocusTimerEngine {
     }
 
     private fun startTimer(context: Context, packageName: String, initial: ActiveSessionState) {
+        if (RuleStorage.isPackageExcluded(packageName)) return
         val warningSeconds = minOf(60, maxOf(5, initial.limitSeconds / 5))
         val initialPhase = if (initial.remainingSeconds <= warningSeconds) SessionPhase.WARNING else SessionPhase.RUNNING
         val started = initial.copy(phase = initialPhase)
@@ -198,11 +211,11 @@ object FocusTimerEngine {
 
     private fun startCooldownAndLock(context: Context, rule: AppRule, state: ActiveSessionState) {
         val cooldownEnd = RuleStorage.startCooldown(context, rule.packageName, rule.cooldownSeconds.coerceAtLeast(1))
-        lock(context, rule, cooldownEnd, state)
+        if (cooldownEnd > 0L) lock(context, rule, cooldownEnd, state)
     }
 
     private fun lock(context: Context, rule: AppRule, cooldownEnd: Long, previous: ActiveSessionState) {
-        if (checkAutoUnlock(context) || checkCheatDay()) return
+        if (RuleStorage.isPackageExcluded(rule.packageName) || checkAutoUnlock(context) || checkCheatDay()) return
         val deadline = SystemClock.uptimeMillis() + LOCK_FOREGROUND_DEADLINE_MS
         cancelTimer()
         val service = FocusAccessibilityService.connectedInstance

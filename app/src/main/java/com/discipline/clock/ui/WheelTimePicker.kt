@@ -1,17 +1,17 @@
-﻿package com.discipline.clock.ui
+package com.discipline.clock.ui
 
 import android.view.HapticFeedbackConstants
-import android.view.SoundEffectConstants
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.rememberScrollState
@@ -28,22 +28,22 @@ import java.time.LocalTime
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.cos
 
-@OptIn(ExperimentalMaterial3Api::class)
+private val WheelRowHeight = 38.dp
+private val WheelHeight = 240.dp
+private const val WheelCycles = 101
+private const val HoursPerDay = 24
+private const val MinutesPerHour = 60
+
 @Composable
 internal fun ScheduleTimeSheet(schedule: AutoUnlockSchedule, now: LocalTime, sound: Boolean, onDismiss: () -> Unit, onSave: (Int, Int) -> Unit) {
-    val hours = rememberLazyListState(schedule.hour)
-    val minutes = rememberLazyListState(schedule.minute)
+    val hours = rememberLazyListState(HoursPerDay * (WheelCycles / 2) + schedule.hour)
+    val minutes = rememberLazyListState(MinutesPerHour * (WheelCycles / 2) + schedule.minute)
     val scope = rememberCoroutineScope()
     var hour by remember { mutableIntStateOf(schedule.hour) }
     var minute by remember { mutableIntStateOf(schedule.minute) }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
-        scrimColor = Color(0x4B252B25)
-    ) {
+    LiquidGlassBottomSheet(onDismiss) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(start = 19.dp, end = 19.dp, bottom = 22.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -52,36 +52,39 @@ internal fun ScheduleTimeSheet(schedule: AutoUnlockSchedule, now: LocalTime, sou
                 TextButton(onClick = onDismiss) { Text("关闭", fontSize = 11.sp) }
             }
             Text("到点解除全部应用锁定；选在当前时间之前，则安排到明天。",
-                fontSize = 10.sp, color = Color(0xFF62695E))
+                fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Column(Modifier.fillMaxWidth().padding(horizontal = 13.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Text("小时", fontSize = 11.sp) }
                     Spacer(Modifier.width(18.dp))
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Text("分钟", fontSize = 11.sp) }
                 }
-                Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
-                    Box(Modifier.fillMaxWidth().height(32.dp).background(Color(0x2266785E), RoundedCornerShape(10.dp)))
+                Box(Modifier.fillMaxWidth().height(WheelHeight), contentAlignment = Alignment.Center) {
+                    WheelSelectionGlass(Modifier.fillMaxWidth().height(WheelRowHeight))
                     Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                        TimeWheel(24, hours, "小时", sound, Modifier.weight(1f)) { hour = it }
+                        TimeWheel(HoursPerDay, hours, "小时", sound, Modifier.weight(1f)) { hour = it }
                         Box(Modifier.width(18.dp), contentAlignment = Alignment.Center) {
-                            Text(":", color = Color(0xFF354534), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text(":", color = MaterialTheme.colorScheme.primary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                         }
-                        TimeWheel(60, minutes, "分钟", sound, Modifier.weight(1f)) { minute = it }
+                        TimeWheel(MinutesPerHour, minutes, "分钟", sound, Modifier.weight(1f)) { minute = it }
                     }
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
                 listOf(22, 23, 8).forEach { preset ->
                     FilterChip(selected = hour == preset && minute == 0, onClick = {
-                        scope.launch { hours.animateScrollToItem(preset) }
-                        scope.launch { minutes.animateScrollToItem(0) }
+                        scope.launch { hours.animateScrollToItem(hours.nearestWheelIndex(preset, HoursPerDay)) }
+                        scope.launch { minutes.animateScrollToItem(minutes.nearestWheelIndex(0, MinutesPerHour)) }
                     }, label = { Text("${preset.toString().padStart(2, '0')}:00") })
                 }
             }
             Text("将在${if (LocalTime.of(hour, minute) > now) "今天" else "次日"} ${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')} 自动全解锁",
-                fontSize = 11.sp, color = Color(0xFF62695E))
-            Button(onClick = { onSave(hour, minute) }, enabled = !hours.isScrollInProgress && !minutes.isScrollInProgress,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF272E27))) { Text("开始等待") }
+                fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(
+                onClick = { onSave(hours.centeredIndex() % HoursPerDay, minutes.centeredIndex() % MinutesPerHour) },
+                enabled = !hours.isScrollInProgress && !minutes.isScrollInProgress,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("开始等待") }
         }
     }
 }
@@ -93,16 +96,10 @@ private fun TimeWheel(count: Int, state: LazyListState, label: String, sound: Bo
     val audio = remember(view) { view.context.getSystemService(android.media.AudioManager::class.java) }
     val currentOnSelect by rememberUpdatedState(onSelect)
     val currentSound by rememberUpdatedState(sound)
-    // Padding places both endpoints exactly at the viewport centre, with no sentinel rows.
-    fun nearest(): Int {
-        val layout = state.layoutInfo
-        val center = (layout.viewportStartOffset + layout.viewportEndOffset) / 2
-        return layout.visibleItemsInfo.minByOrNull { abs(it.offset + it.size / 2 - center) }?.index ?: state.firstVisibleItemIndex
-    }
     LaunchedEffect(state) {
-        var previous = nearest()
-        snapshotFlow { nearest() }.distinctUntilChanged().collect { index ->
-            currentOnSelect(index)
+        var previous = state.centeredIndex()
+        snapshotFlow { state.centeredIndex() }.distinctUntilChanged().collect { index ->
+            currentOnSelect(index % count)
             if (previous != index) {
                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 if (currentSound) audio?.playSoundEffect(android.media.AudioManager.FX_KEY_CLICK, .12f)
@@ -110,41 +107,58 @@ private fun TimeWheel(count: Int, state: LazyListState, label: String, sound: Bo
             }
         }
     }
-    LazyColumn(modifier.semantics { contentDescription = label }, state = state,
-        contentPadding = PaddingValues(vertical = 64.dp), flingBehavior = rememberSnapFlingBehavior(lazyListState = state), horizontalAlignment = Alignment.CenterHorizontally) {
-        items(count, key = { it }) { value ->
-            val layout = state.layoutInfo
-            val item = layout.visibleItemsInfo.firstOrNull { it.index == value }
-            val distance = if (item == null) 2f else abs(item.offset + item.size / 2f - (layout.viewportStartOffset + layout.viewportEndOffset) / 2f) / item.size.coerceAtLeast(1)
-            Box(Modifier.fillMaxWidth().height(32.dp).graphicsLayer {
-                alpha = (1f - distance * .27f).coerceIn(.12f, 1f)
-                scaleX = (1f - distance * .09f).coerceAtLeast(.72f); scaleY = scaleX
-                rotationX = (distance * 8f).coerceAtMost(18f)
+    LazyColumn(
+        modifier.fillMaxHeight().semantics { contentDescription = label }, state = state,
+        contentPadding = PaddingValues(vertical = (WheelHeight - WheelRowHeight) / 2),
+        flingBehavior = rememberSnapFlingBehavior(lazyListState = state),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        items(count * WheelCycles, key = { it }) { index ->
+            Box(Modifier.fillMaxWidth().height(WheelRowHeight).graphicsLayer {
+                val layout = state.layoutInfo
+                val item = layout.visibleItemsInfo.firstOrNull { it.index == index }
+                val center = (layout.viewportStartOffset + layout.viewportEndOffset) / 2f
+                val distance = if (item == null) 3f else (item.offset + item.size / 2f - center) / item.size
+                val depth = abs(distance).coerceAtMost(3f)
+                val curvature = cos(depth * .38f)
+                cameraDistance = 14f * density
+                rotationX = -distance.coerceIn(-3f, 3f) * 19f
+                translationY = -distance.coerceIn(-3f, 3f) * depth * density * .8f
+                alpha = (1f - depth * .23f).coerceAtLeast(.15f)
+                scaleX = .79f + .29f * curvature
+                scaleY = .58f + .50f * curvature
             }, contentAlignment = Alignment.Center) {
-                Text(value.toString().padStart(2, '0'), fontSize = 21.sp, color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace)
+                Text((index % count).toString().padStart(2, '0'), fontSize = 21.sp,
+                    color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace)
             }
         }
     }
 }
 
+
+private fun LazyListState.centeredIndex(): Int {
+    val layout = layoutInfo
+    val center = (layout.viewportStartOffset + layout.viewportEndOffset) / 2f
+    return layout.visibleItemsInfo.minByOrNull { abs(it.offset + it.size / 2f - center) }?.index
+        ?: firstVisibleItemIndex
+}
+
+private fun LazyListState.nearestWheelIndex(value: Int, count: Int): Int {
+    val current = centeredIndex()
+    val candidate = current - current % count + value
+    return listOf(candidate - count, candidate, candidate + count)
+        .filter { it in 0 until count * WheelCycles }.minBy { abs(it - current) }
+}
+
 @Composable
-internal fun InlineUnlockWheel(schedule: AutoUnlockSchedule, sound: Boolean, onSave: (Int, Int) -> Unit) {
-    val hours = rememberLazyListState(schedule.hour)
-    val minutes = rememberLazyListState(schedule.minute)
-    var hour by remember(schedule.hour) { mutableIntStateOf(schedule.hour) }
-    var minute by remember(schedule.minute) { mutableIntStateOf(schedule.minute) }
-    Column(Modifier.fillMaxWidth().liquidGlass().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("定时全解锁", style = MaterialTheme.typography.titleLarge)
-        Text("上下拨动表冠 · 吸附到整分后确认", style = MaterialTheme.typography.bodySmall)
-        Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.fillMaxWidth().height(40.dp).liquidGlass(12.dp))
-            Row(Modifier.fillMaxWidth().height(160.dp), verticalAlignment = Alignment.CenterVertically) {
-                TimeWheel(24, hours, "时间", sound, Modifier.weight(1f)) { hour = it }
-                Text(":", fontSize = 24.sp)
-                TimeWheel(60, minutes, "时间", sound, Modifier.weight(1f)) { minute = it }
-            }
-        }
-        Text("${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')} · 到点解除全部限制", style = MaterialTheme.typography.bodySmall)
-        Button(onClick = { onSave(hour, minute) }, enabled = !hours.isScrollInProgress && !minutes.isScrollInProgress, modifier = Modifier.fillMaxWidth()) { Text("确认自动全解锁时间") }
+private fun WheelSelectionGlass(modifier: Modifier) {
+    val skin = LocalLiquidSkin.current
+    Canvas(modifier.liquidGlass(radius = 12.dp, category = skin.accent, active = true)) {
+        val inset = 8.dp.toPx()
+        val stroke = 1.dp.toPx()
+        val edge = Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = .94f), Color.Transparent))
+        drawLine(edge, Offset(inset, stroke), Offset(size.width - inset, stroke), stroke)
+        drawLine(edge, Offset(inset, size.height - stroke), Offset(size.width - inset, size.height - stroke), stroke,
+            alpha = .64f)
     }
 }

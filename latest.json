@@ -1,6 +1,6 @@
 {
-  "tagName": "v0.7.1",
-  "title": "v0.7.1 求饶锁屏与液态玻璃修复",
-  "notes": "- 优先使用项目的调试签名，保持覆盖安装兼容。\n- 0 秒及冷却锁定直接显示求饶界面；后台弹窗被拦截时可在遮罩中求饶并加时。\n- 修复速锁筛选项叠字与底部 Dock 遮挡，恢复柔和粒子指针。",
-  "apkDownloadUrl": "https://github.com/xie-hou/discipline-clock/releases/download/v0.7.1/discipline-clock-v0.7.1.apk"
+  "tagName": "v0.7.2",
+  "title": "v0.7.2 液态玻璃交互与应用排除",
+  "notes": "- 同窗液态玻璃弹层可实时透出主页，放纵日居中打开，定时全解锁使用加高循环滚轮。\n- 应用排除名单统一在设置中管理；排除的应用不进入统计、榜单或锁定。\n- 设置入口更紧凑；锁屏用单行徽章，连点求饶的波浪和光效只在胶囊内部。",
+  "apkDownloadUrl": "https://github.com/xie-hou/discipline-clock/releases/download/v0.7.2/discipline-clock-v0.7.2.apk"
 }

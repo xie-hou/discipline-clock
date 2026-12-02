@@ -4,48 +4,51 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
+import android.view.HapticFeedbackConstants
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lock
@@ -53,47 +56,47 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.collectAsState
-import com.discipline.clock.ui.*
-import com.discipline.clock.ui.theme.DisciplineClockTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -105,17 +108,21 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.discipline.clock.data.AutoUnlockSchedule
 import com.discipline.clock.data.LockIntentExtras
 import com.discipline.clock.data.RuleStorage
+import com.discipline.clock.data.UnlockChallengeMode
+import com.discipline.clock.ui.LiquidField
+import com.discipline.clock.ui.LocalCardHaze
+import com.discipline.clock.ui.LocalLiquidSkin
+import com.discipline.clock.ui.liquidGlass
+import com.discipline.clock.ui.theme.DisciplineClockTheme
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.haze
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import java.util.Locale
-import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.exp
-import kotlin.math.hypot
 import kotlin.math.sin
-import kotlin.random.Random
 
 class LockActivity : ComponentActivity() {
     companion object {
@@ -142,7 +149,12 @@ class LockActivity : ComponentActivity() {
         }
         if (!refreshLock()) return
 
-        WindowCompat.setDecorFitsSystemWindows(window, false)
+        enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val attributes = window.attributes
+            attributes.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            window.attributes = attributes
+        }
         WindowCompat.getInsetsController(window, window.decorView).apply {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             hide(WindowInsetsCompat.Type.systemBars())
@@ -151,8 +163,9 @@ class LockActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 combine(
-                    RuleStorage.autoUnlockSchedule, RuleStorage.cheatDayConfig
-                ) { _, _ -> Unit }.collectLatest {
+                    RuleStorage.autoUnlockSchedule, RuleStorage.cheatDayConfig, RuleStorage.masterEnabled,
+                    RuleStorage.rules, RuleStorage.excludedPackages
+                ) { _, _, _, _, _ -> Unit }.collectLatest {
                     while (refreshLock()) {
                         val cooldown = (request.cooldownEndMs - nowMs).takeIf { it > 0L } ?: 1_000L
                         val scheduled = if (schedule.enabled) schedule.targetEpochMs - nowMs else cooldown
@@ -167,15 +180,13 @@ class LockActivity : ComponentActivity() {
             val current = request
             BackHandler { if (current.isPreview) finish() }
             key(current.isPreview, current.packageName, current.cooldownEndMs) {
-                val completed = taps >= current.tapTarget
-                LaunchedEffect(completed) {
-                    if (completed) {
-                        delay(650L)
-                        completeBeg(current)
-                    }
-                }
                 DisciplineClockTheme(skinIndex = skinIndex) {
-                    LockScreen(current, nowMs, schedule, taps, ::onBegTap, ::returnHome)
+                    LockScreen(
+                        current, nowMs, schedule, taps, ::onBegTap,
+                        onQuizAnswer = ::refreshLock,
+                        onChallengeComplete = ::completeChallenge,
+                        onReturnHome = ::returnHome
+                    )
                 }
             }
         }
@@ -265,8 +276,11 @@ class LockActivity : ComponentActivity() {
             finish()
             return false
         }
-        val cooldownExpired = nowMs >= request.cooldownEndMs && taps < request.tapTarget
-        if (RuleStorage.isCheatDayActiveToday() || !masterEnabled || cooldownExpired || request.packageName.isBlank()) {
+        if (RuleStorage.isCheatDayActiveToday() || !masterEnabled ||
+            RuleStorage.getRule(request.packageName) == null ||
+            RuleStorage.getCooldownEndMs(request.packageName) != request.cooldownEndMs ||
+            nowMs >= request.cooldownEndMs
+        ) {
             finish()
             return false
         }
@@ -276,37 +290,25 @@ class LockActivity : ComponentActivity() {
     private fun onBegTap(): Int? {
         if (taps >= request.tapTarget || !refreshLock()) return null
         taps += 1
-        vibrateTap()
         return taps
     }
 
-    private fun completeBeg(current: LockRequest) {
-        if (current.packageName != request.packageName || current.cooldownEndMs != request.cooldownEndMs ||
-            taps < request.tapTarget || !refreshLock()
-        ) return
+    private fun completeChallenge(tapsDone: Int) {
+        if (!refreshLock()) return
         val active = request
         if (active.isPreview) {
             finish()
             return
         }
-        RuleStorage.grantBegBonus(this, active.packageName, taps, active.bonusSeconds)
+        if (!RuleStorage.completeUnlockChallenge(this, active.packageName, active.cooldownEndMs, tapsDone, active.bonusSeconds)) {
+            refreshLock()
+            return
+        }
         Toast.makeText(this, "好吧，放你多看 ${bonusLabel(active.bonusSeconds)}！", Toast.LENGTH_SHORT).show()
         try {
             packageManager.getLaunchIntentForPackage(active.packageName)?.let(::launchSafely)
         } finally {
             finish()
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun vibrateTap() {
-        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            getSystemService(VibratorManager::class.java)?.defaultVibrator
-        } else {
-            getSystemService(Vibrator::class.java)
-        }
-        if (vibrator?.hasVibrator() == true) {
-            vibrator.vibrate(VibrationEffect.createOneShot(18L, VibrationEffect.DEFAULT_AMPLITUDE))
         }
     }
 
@@ -326,7 +328,7 @@ class LockActivity : ComponentActivity() {
     }
 }
 
-private data class LockRequest(
+internal data class LockRequest(
     val isPreview: Boolean = false,
     val packageName: String = "",
     val appName: String = "",
@@ -338,15 +340,12 @@ private data class LockRequest(
 )
 
 private val Midnight = Color(0xFF0D1029)
-private val Ink = Color(0xFFFFF7F1)
-private val Muted = Color(0xFFD4C8DD)
 private val GlassEdge = Color(0x36FFF1FF)
 private val Lavender = Color(0xFFB8A7FF)
 private val Amber = Color(0xFFFFBE72)
 private val Candlelight = Color(0xFFFFEDD1)
-private val LockColors = darkColorScheme(background = Midnight, onBackground = Ink, primary = Lavender)
 
-private fun nextSecond(remainingMs: Long): Long = (remainingMs.coerceAtLeast(1L) - 1L) % 1_000L + 1L
+internal fun nextSecond(remainingMs: Long): Long = (remainingMs.coerceAtLeast(1L) - 1L) % 1_000L + 1L
 
 private fun countdownText(remainingMs: Long, showHours: Boolean = false): String {
     val seconds = (remainingMs.coerceAtLeast(0L) + 999L) / 1_000L
@@ -364,60 +363,209 @@ private fun bonusLabel(seconds: Int): String = when {
 }
 
 @Composable
-private fun LockScreen(
+internal fun LockScreen(
     request: LockRequest,
     nowMs: Long,
     schedule: AutoUnlockSchedule,
     taps: Int,
     onBegTap: () -> Int?,
+    onQuizAnswer: () -> Boolean,
+    onChallengeComplete: (Int) -> Unit,
     onReturnHome: () -> Unit
 ) {
+    var modeName by rememberSaveable { mutableStateOf(RuleStorage.defaultUnlockMode.value.name) }
+    val mode = UnlockChallengeMode.valueOf(modeName)
     val remainingMs = (request.cooldownEndMs - nowMs).coerceAtLeast(0L)
     val warmth = animateFloatAsState(taps.toFloat() / request.tapTarget, tween(420), label = "auroraWarmth")
     val accent = lerp(LocalLiquidSkin.current.accent, Amber, warmth.value)
-    val coordinates = remember { BurstCoordinates() }
-    val bursts = remember { mutableStateListOf<TapBurst>() }
-    val scope = rememberCoroutineScope()
+    val sceneHaze = remember { HazeState() }
+    val view = LocalView.current
+    val quizTarget = if (request.isPreview) 3 else 5 + 2 * request.todayBegCount.coerceIn(0, 5)
+    val firstQuestion = remember { checkNotNull(EnglishQuizBank.nextQuestion(emptySet())) }
+    var question by rememberSaveable(stateSaver = QuestionSaver) { mutableStateOf(firstQuestion) }
+    var askedWords by rememberSaveable { mutableStateOf(arrayListOf(question.entry.word)) }
+    var answeredCorrectly by rememberSaveable { mutableIntStateOf(0) }
+    var selectedAnswer by rememberSaveable { mutableStateOf<String?>(null) }
+    val complete = taps >= request.tapTarget || answeredCorrectly >= quizTarget
+    val challengeState = rememberSaveableStateHolder()
+
+    LaunchedEffect(taps >= request.tapTarget) {
+        if (taps >= request.tapTarget) {
+            delay(240L)
+            onChallengeComplete(taps)
+        }
+    }
+
+    LaunchedEffect(question, selectedAnswer) {
+        val answer = selectedAnswer ?: return@LaunchedEffect
+        if (answeredCorrectly >= quizTarget) return@LaunchedEffect
+        delay(if (answer == question.entry.meaning) 350L else 1100L)
+        val next = EnglishQuizBank.nextQuestion(askedWords.toSet())
+            ?: checkNotNull(EnglishQuizBank.nextQuestion(setOf(question.entry.word)))
+        askedWords = if (next.entry.word in askedWords) arrayListOf(question.entry.word, next.entry.word)
+            else ArrayList(askedWords).apply { add(next.entry.word) }
+        question = next
+        selectedAnswer = null
+    }
 
     Box(Modifier.fillMaxSize()) {
-        LiquidField()
-        Aurora(warmth)
-        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.matchParentSize().haze(state = sceneHaze)) {
+            LiquidField()
+            Aurora(warmth)
+        }
+        CompositionLocalProvider(LocalCardHaze provides sceneHaze) {
+        BoxWithConstraints(
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().safeDrawingPadding(),
+            contentAlignment = Alignment.TopCenter
+        ) {
             val viewportHeight = maxHeight
-            val dialSize = (maxWidth - 48.dp).coerceIn(120.dp, if (viewportHeight < 620.dp) 188.dp else 250.dp)
+            val dialLimit = if (mode == UnlockChallengeMode.ENGLISH_QUIZ || viewportHeight < 620.dp) 144.dp else 208.dp
+            val dialSize = (maxWidth - 48.dp).coerceIn(1.dp, dialLimit)
             Column(
                 modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth()
                     .verticalScroll(rememberScrollState()).heightIn(min = viewportHeight)
-                    .padding(horizontal = 24.dp, vertical = 24.dp),
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceBetween
+                verticalArrangement = Arrangement.Center
             ) {
-                LockCapsule(request.appName, schedule, nowMs, accent)
-                CooldownDial(remainingMs, request.cooldownDurationMs, accent, Modifier.padding(vertical = 24.dp).size(dialSize))
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    BegPanel(request, taps, accent, { coordinates.button = it }) {
-                        val origin = coordinates.origin()
-                        val acceptedTap = onBegTap()
-                        if (acceptedTap != null && origin != null) {
-                            val burst = TapBurst(origin, burstLabel(acceptedTap, request.tapTarget))
-                            bursts.add(burst)
-                            scope.launch {
-                                try {
-                                    burst.age.animateTo(1f, tween(1500, easing = LinearEasing))
-                                } finally {
-                                    bursts.remove(burst)
-                                }
+                LockCapsule(request.appName, accent)
+                Spacer(Modifier.height(12.dp))
+                CooldownDial(remainingMs, request.cooldownDurationMs, accent, Modifier.size(dialSize))
+                Spacer(Modifier.height(14.dp))
+                ChallengeSwitch(mode, accent) { modeName = it.name }
+                Spacer(Modifier.height(12.dp))
+                when (mode) {
+                    UnlockChallengeMode.TAP_BEG -> challengeState.SaveableStateProvider(mode.name) {
+                        BegPanel(request, taps, accent, complete) {
+                            if (onBegTap() != null) {
+                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                             }
                         }
                     }
-                    Spacer(Modifier.height(10.dp))
-                    TextButton(onClick = onReturnHome) {
-                        Text(if (request.isPreview) "退出预览" else "算了，回去自律（返回桌面）", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                    UnlockChallengeMode.ENGLISH_QUIZ -> QuizPanel(
+                        question, answeredCorrectly, quizTarget, selectedAnswer, complete
+                    ) { answer ->
+                        if (!complete && selectedAnswer == null && onQuizAnswer()) {
+                            selectedAnswer = answer
+                            if (answer == question.entry.meaning) {
+                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                answeredCorrectly += 1
+                                if (answeredCorrectly >= quizTarget) onChallengeComplete(0)
+                            }
+                        }
                     }
+                }
+                Spacer(Modifier.height(6.dp))
+                val todayLabel = if (request.todayBegCount > 0) " · 今日已解锁 ${request.todayBegCount} 次" else ""
+                val action = if (mode == UnlockChallengeMode.TAP_BEG) "点满" else "答满"
+                Text("${action}加时 ${bonusLabel(request.bonusSeconds)}$todayLabel",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, textAlign = TextAlign.Center)
+                if (schedule.enabled && schedule.targetEpochMs > 0L) {
+                    Text("自动全解锁 · ${countdownText(schedule.targetEpochMs - nowMs, showHours = true)}",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                }
+                TextButton(onClick = onReturnHome) {
+                    Text(if (request.isPreview) "退出预览" else "返回桌面",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                 }
             }
         }
-        TapEffects(bursts, Modifier.fillMaxSize().onGloballyPositioned { coordinates.canvas = it })
+        }
+    }
+}
+
+private val QuestionSaver = listSaver<EnglishQuizBank.Question, String>(
+    save = { listOf(it.entry.word) + it.options },
+    restore = { saved -> EnglishQuizBank.restoreQuestion(saved.first(), saved.drop(1)) }
+)
+
+@Composable
+private fun ChallengeSwitch(
+    mode: UnlockChallengeMode,
+    accent: Color,
+    onSelect: (UnlockChallengeMode) -> Unit
+) {
+    Row(Modifier.fillMaxWidth().liquidGlass(40.dp).selectableGroup().padding(4.dp)) {
+        UnlockChallengeMode.entries.forEach { option ->
+            val selected = mode == option
+            val interaction = remember { MutableInteractionSource() }
+            val focused by interaction.collectIsFocusedAsState()
+            val highlight by animateFloatAsState(if (selected) 1f else 0f, tween(180), label = "mode")
+            Box(
+                Modifier.weight(1f).heightIn(min = 44.dp).clip(CircleShape)
+                    .background(Brush.verticalGradient(listOf(accent.copy(alpha = .30f * highlight), accent.copy(alpha = .10f * highlight))))
+                    .border(1.dp, accent.copy(alpha = if (focused) 1f else .58f * highlight), CircleShape)
+                    .selectable(selected, interaction, indication = null, role = Role.Tab, onClick = { onSelect(option) })
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(if (option == UnlockChallengeMode.TAP_BEG) "连点求饶" else "英语答题",
+                    color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    textAlign = TextAlign.Center)
+            }
+        }
+    }
+}
+
+private val Emerald = Color(0xFF43CB9D)
+private val Coral = Color(0xFFFF8E96)
+
+@Composable
+private fun QuizPanel(
+    question: EnglishQuizBank.Question,
+    correct: Int,
+    target: Int,
+    selectedAnswer: String?,
+    complete: Boolean,
+    onSelect: (String) -> Unit
+) {
+    val entry = question.entry
+    Column(
+        Modifier.fillMaxWidth().liquidGlass(24.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        val current = (correct + if (selectedAnswer == entry.meaning) 0 else 1).coerceIn(1, target)
+        Text("第 $current / $target 题", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+        Text(entry.word, Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        Text("${entry.phonetic}  ·  ${entry.pos}", color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 13.sp, textAlign = TextAlign.Center)
+        Text(entry.example, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp,
+            lineHeight = 18.sp, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(2.dp))
+        question.options.forEach { answer ->
+            val revealed = selectedAnswer != null
+            val correctAnswer = revealed && answer == entry.meaning
+            val wrongAnswer = !correctAnswer && answer == selectedAnswer
+            val tint = when {
+                correctAnswer -> Emerald
+                wrongAnswer -> Coral
+                else -> LocalLiquidSkin.current.accent
+            }
+            val active = correctAnswer || wrongAnswer
+            val interaction = remember { MutableInteractionSource() }
+            val focused by interaction.collectIsFocusedAsState()
+            val answerLabel = when {
+                correctAnswer -> "✓  $answer"
+                wrongAnswer -> "×  $answer"
+                else -> answer
+            }
+            Box(
+                Modifier.fillMaxWidth().heightIn(min = 44.dp).liquidGlass(18.dp)
+                    .background(Brush.verticalGradient(listOf(tint.copy(alpha = if (active) .42f else .10f), tint.copy(alpha = if (active) .17f else .03f))))
+                    .border(1.dp, tint.copy(alpha = if (active || focused) .95f else .26f), RoundedCornerShape(18.dp))
+                    .semantics { if (correctAnswer) liveRegion = LiveRegionMode.Polite }
+                    .clickable(interaction, indication = null, enabled = !complete && !revealed, role = Role.Button,
+                        onClick = { onSelect(answer) })
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(answerLabel, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal, textAlign = TextAlign.Center)
+            }
+        }
     }
 }
 
@@ -447,21 +595,14 @@ private fun Aurora(warmth: State<Float>) {
 }
 
 @Composable
-private fun LockCapsule(appName: String, schedule: AutoUnlockSchedule, nowMs: Long, accent: Color) {
-    val shape = CircleShape
-    val scheduled = schedule.enabled && schedule.targetEpochMs > 0L
-    Column(
-        modifier = Modifier.fillMaxWidth().liquidGlass(40.dp).padding(horizontal = 20.dp, vertical = 13.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+private fun LockCapsule(appName: String, accent: Color) {
+    Row(
+        modifier = Modifier.widthIn(max = 280.dp).liquidGlass(22.dp).padding(horizontal = 15.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Rounded.Lock, null, Modifier.size(15.dp), tint = accent)
-        Spacer(Modifier.height(4.dp))
-        Text(appName, color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+        Icon(Icons.Rounded.Lock, "已锁定", Modifier.size(15.dp), tint = accent)
+        Text(appName, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(
-            if (scheduled) "自动完全解锁 · ${countdownText(schedule.targetEpochMs - nowMs, showHours = true)}" else "已强制锁定",
-            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, textAlign = TextAlign.Center
-        )
     }
 }
 
@@ -475,7 +616,7 @@ private fun CooldownDial(remainingMs: Long, totalMs: Long, accent: Color, modifi
     BoxWithConstraints(modifier.liquidGlass(200.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val inset = 9.dp.toPx()
-            val diameter = size.minDimension - 2 * inset
+            val diameter = (size.minDimension - 2 * inset).coerceAtLeast(0f)
             val topLeft = center - Offset(diameter / 2, diameter / 2)
             val bounds = Size(diameter, diameter)
             drawCircle(GlassEdge, diameter / 2, style = Stroke(1.dp.toPx()))
@@ -502,11 +643,30 @@ private fun CooldownDial(remainingMs: Long, totalMs: Long, accent: Color, modifi
 }
 
 private val BegCopy = listOf(
-    "求求你让我继续看",
-    "就再看最后一条，真的！",
-    "手指都酸了，还想看呀？",
-    "再坚持一下，门已经松了",
-    "服了你啦，马上放行！"
+    listOf(
+        "最后一条？这话听着耳熟", "先礼貌地敲敲门", "拇指今天要加班吗",
+        "你跟推荐算法挺熟啊", "你的决心正在加载", "小手一抖，自律重启",
+        "这件事拇指说了算？", "先把最后一条预约上", "屏幕那头还没下班",
+        "你一来，门铃就忙了"
+    ),
+    listOf(
+        "你还有机会把手机放下", "肩膀可以先放松一下", "手指已经开始谈待遇了",
+        "现在收手还能省点电", "隔壁倒计时都要笑了", "要不给手指放个短假",
+        "这份坚持值得用在别处", "再点下去得算工伤了", "进度条已收到你的诚意",
+        "喝口水的时间总有吧"
+    ),
+    listOf(
+        "行，门缝先留一点", "你比这把锁有耐心", "进度条正在替你说情",
+        "再来几下，我去拿钥匙", "你都快把门铃点热了", "让我确认一下访客名单",
+        "锁芯好像有点动摇", "手指这个月的绩效稳了", "你的诚意已经递到门口",
+        "门卫申请提前下班"
+    ),
+    listOf(
+        "钥匙已经插进锁孔", "最后几步，稳住", "门把手都替你着急",
+        "这一轮算你赢", "门缝已经透光了", "就差把门推开",
+        "加时券正在打印", "拇指快可以打卡了", "锁芯已经转了半圈",
+        "准备签收你的加时"
+    )
 )
 
 @Composable
@@ -514,220 +674,123 @@ private fun BegPanel(
     request: LockRequest,
     taps: Int,
     accent: Color,
-    onPosition: (LayoutCoordinates) -> Unit,
+    complete: Boolean,
     onBegTap: () -> Unit
 ) {
-    val progress = taps.toFloat() / request.tapTarget
+    val progress = (taps.toFloat() / request.tapTarget).coerceIn(0f, 1f)
+    val fill by animateFloatAsState(progress, tween(270, easing = FastOutSlowInEasing), label = "begProgress")
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val springScale = remember { Animatable(1f) }
+    val shimmer = remember { Animatable(1f) }
+    var touch by remember { mutableStateOf<Offset?>(null) }
+    var glowOrigin by remember { mutableStateOf<Offset?>(null) }
+    var animatedTap by remember { mutableIntStateOf(taps) }
+    LaunchedEffect(taps) {
+        if (taps <= animatedTap) return@LaunchedEffect
+        animatedTap = taps
+        glowOrigin = touch
+        touch = null
+        launch {
+            springScale.snapTo(.96f)
+            springScale.animateTo(1.015f, tween(70, easing = FastOutSlowInEasing))
+            springScale.animateTo(1f, tween(120, easing = FastOutSlowInEasing))
+        }
+        shimmer.snapTo(0f)
+        shimmer.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
+    }
+
     val stage = when {
-        progress >= 0.92f -> 4
-        progress >= 0.75f -> 3
-        progress >= 0.50f -> 2
-        progress >= 0.25f -> 1
+        progress >= .88f -> 3
+        progress >= .60f -> 2
+        progress >= .28f -> 1
         else -> 0
     }
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        BegButton(taps, request.tapTarget, BegCopy[stage], accent, onPosition, onBegTap)
-        Spacer(Modifier.height(10.dp))
-        BegProgress(taps, request.tapTarget, accent)
-        Spacer(Modifier.height(6.dp))
-        val todayLabel = if (request.todayBegCount > 0) " · 今日已求饶 ${request.todayBegCount} 次" else ""
-        Text("点满解放 ${bonusLabel(request.bonusSeconds)}$todayLabel", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, textAlign = TextAlign.Center)
-    }
-}
-
-@Composable
-private fun BegButton(
-    taps: Int,
-    target: Int,
-    label: String,
-    accent: Color,
-    onPosition: (LayoutCoordinates) -> Unit,
-    onBegTap: () -> Unit
-) {
-    val interactions = remember { MutableInteractionSource() }
-    val pressed by interactions.collectIsPressedAsState()
-    val focused by interactions.collectIsFocusedAsState()
-    val completed = taps >= target
-    val milestone = taps / 20
-    var position by remember { mutableIntStateOf(milestone) }
-    val windup = remember { Animatable(1f) }
-    LaunchedEffect(milestone, completed) {
-        if (completed || position != milestone) {
-            windup.animateTo(0.92f, tween(85, easing = FastOutSlowInEasing))
-            position = milestone
-            windup.animateTo(
-                if (completed) 1.05f else 1f,
-                spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessHigh)
-            )
-        }
-    }
-    val offsetX by animateDpAsState(
-        when {
-            position == 0 -> 0.dp
-            position % 2 == 0 -> (-18).dp
-            else -> 18.dp
-        },
-        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "dodgeX"
-    )
-    val offsetY by animateDpAsState(
-        if (position == 0) 0.dp else ((position % 3 - 1) * 6).dp,
-        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "dodgeY"
-    )
-    val pressWidth by animateFloatAsState(
-        if (pressed) 1.04f else 1f,
-        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessHigh),
-        label = "pressWidth"
-    )
-    val pressHeight by animateFloatAsState(
-        if (pressed) 0.93f else 1f,
-        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessHigh),
-        label = "pressHeight"
-    )
-    val tapSquash = remember { Animatable(0f) }
-    var previousTap by remember { mutableIntStateOf(taps) }
+    var shownCopy by rememberSaveable { mutableStateOf("求求你让我继续看") }
+    var shownTap by rememberSaveable { mutableIntStateOf(0) }
+    var unusedCopy by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var copyStage by rememberSaveable { mutableIntStateOf(-1) }
     LaunchedEffect(taps) {
-        if (taps > previousTap && !completed) {
-            previousTap = taps
-            tapSquash.animateTo(1f, tween(45, easing = FastOutSlowInEasing))
-            tapSquash.animateTo(
-                0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessHigh)
-            )
-        }
+        if (taps <= shownTap || complete) return@LaunchedEffect
+        val pool = if (copyStage != stage || unusedCopy.isEmpty()) {
+            BegCopy[stage].filterNot { it == shownCopy }.shuffled()
+        } else unusedCopy
+        shownCopy = pool.first()
+        unusedCopy = ArrayList(pool.drop(1))
+        copyStage = stage
+        shownTap = taps
     }
-    val tint = if (completed) Candlelight else accent
-    Box(Modifier.fillMaxWidth().padding(horizontal = 27.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
-        Box(
-            Modifier.offset { IntOffset(offsetX.roundToPx(), offsetY.roundToPx()) }.fillMaxWidth(),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                    .graphicsLayer {
-                        scaleX = (pressWidth + (1.04f - pressWidth) * tapSquash.value) * windup.value
-                        scaleY = (pressHeight + (0.93f - pressHeight) * tapSquash.value) * windup.value
-                    }
-                    .onGloballyPositioned(onPosition)
-                    .liquidGlass(40.dp)
-                    .background(tint.copy(alpha = .18f))
-                    .border(1.dp, if (focused) Ink else tint.copy(alpha = 0.68f), CircleShape)
-                    .clickable(interactions, indication = null, enabled = !completed, role = Role.Button, onClick = onBegTap)
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(label, color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-            }
-        }
-    }
-}
 
-@Composable
-private fun BegProgress(taps: Int, target: Int, accent: Color) {
-    val progress = taps.toFloat() / target
-    val arc by animateFloatAsState(
-        progress, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "begArc"
-    )
-    val pulse = remember { Animatable(0f) }
-    LaunchedEffect(taps) {
-        if (taps > 0) {
-            pulse.snapTo(1f)
-            pulse.animateTo(0f, tween(330, easing = FastOutSlowInEasing))
-        }
-    }
-    val tint = if (progress >= 1f) Candlelight else accent
+    val tint = if (complete) Candlelight else accent
     Box(
-        Modifier.size(66.dp).semantics { progressBarRangeInfo = ProgressBarRangeInfo(progress, 0f..1f) },
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(Modifier.size(54.dp)) {
-            val pulseRadius = size.minDimension / 2 + (2 + 3 * (1 - pulse.value)).dp.toPx()
-            drawCircle(tint.copy(alpha = pulse.value * 0.28f), radius = pulseRadius, style = Stroke(1.dp.toPx()))
-            drawArc(GlassEdge, -90f, 360f, false, style = Stroke(1.dp.toPx()))
-            drawArc(tint, -90f, 360f * arc.coerceIn(0f, 1f), false, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
-        }
-        Text("$taps/$target", color = MaterialTheme.colorScheme.onSurface, fontSize = if (target >= 100) 11.sp else 13.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
-    }
-}
-
-private class BurstCoordinates {
-    var canvas: LayoutCoordinates? = null
-    var button: LayoutCoordinates? = null
-
-    fun origin(): Offset? {
-        val overlay = canvas?.takeIf { it.isAttached } ?: return null
-        val source = button?.takeIf { it.isAttached } ?: return null
-        // Resolve at click time so spring offsets and ancestor scrolling are included.
-        return overlay.localPositionOf(source, Offset(source.size.width / 2f, source.size.height / 2f))
-    }
-}
-
-private fun burstLabel(taps: Int, target: Int): String = when {
-    taps >= target -> "放行！"
-    taps % 5 != 0 -> listOf("再看亿眼？", "意志力正在重连…", "手指比你还努力", "诱惑：遇到对手了")[(taps - 1) % 4]
-    taps.toFloat() / target >= 0.75f -> "快放行了！"
-    taps.toFloat() / target >= 0.50f -> "手酸啦"
-    else -> "最后一条？"
-}
-
-private data class Spark(val direction: Offset, val speed: Float, val radius: Float, val color: Color)
-
-private val SparkColors = listOf(Amber, Color(0xFFFF994D), Candlelight)
-
-private class TapBurst(val origin: Offset, val label: String) {
-    val age = Animatable(0f)
-    val sparks = List(48) { index ->
-        val angle = (index + Random.nextFloat()) * 2 * PI / 48
-        Spark(
-            direction = Offset(cos(angle).toFloat(), sin(angle).toFloat()),
-            speed = 180f + Random.nextFloat() * 420f,
-            radius = 0.9f + Random.nextFloat() * 1.6f,
-            color = SparkColors[index % SparkColors.size]
-        )
-    }
-}
-
-@Composable
-private fun TapEffects(bursts: List<TapBurst>, modifier: Modifier) {
-    val measurer = rememberTextMeasurer()
-    Canvas(modifier) {
-        bursts.forEach { burst ->
-            val age = burst.age.value
-            val origin = burst.origin
-            val reach = hypot(maxOf(origin.x, size.width - origin.x), maxOf(origin.y, size.height - origin.y))
-            repeat(3) { ring ->
-                val phase = ((age - ring * 0.075f) / (1f - ring * 0.075f)).coerceIn(0f, 1f)
-                if (phase > 0f) {
-                    val fade = 1f - phase
-                    val radius = 9.dp.toPx() + reach * (1f - fade * fade)
-                    val opacity = fade * fade * (0.63f - ring * 0.12f)
-                    drawCircle(Amber.copy(alpha = opacity * 0.24f), radius, origin, style = Stroke(9.dp.toPx()))
-                    drawCircle(Candlelight.copy(alpha = opacity), radius, origin, style = Stroke(1.3.dp.toPx()))
+        Modifier.fillMaxWidth().heightIn(min = 76.dp)
+            .graphicsLayer {
+                scaleX = springScale.value
+                scaleY = springScale.value
+             }
+            .liquidGlass(40.dp)
+            .clip(CircleShape)
+            .background(tint.copy(alpha = .09f))
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    touch = waitForUpOrCancellation(PointerEventPass.Initial)?.position
                 }
             }
-
-            val seconds = age * 1.5f
-            val travel = (1f - exp(-3f * seconds)) / 3f
-            val fade = (1f - age) * (1f - age)
-            burst.sparks.forEach { spark ->
-                val position = origin + spark.direction * (spark.speed.dp.toPx() * travel) +
-                    Offset(0f, 54.dp.toPx() * seconds * seconds)
-                val radius = spark.radius.dp.toPx()
-                drawCircle(spark.color.copy(alpha = fade * 0.22f), radius * 2.6f, position)
-                drawCircle(spark.color.copy(alpha = fade), radius, position)
+            .semantics { progressBarRangeInfo = ProgressBarRangeInfo(progress, 0f..1f) }
+            .clickable(interaction, indication = null, enabled = !complete, role = Role.Button, onClick = onBegTap),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(Modifier.matchParentSize()) {
+            val phase = shimmer.value
+            val decay = 1f - phase
+            val edge = size.width * fill
+            if (edge > 0f) {
+                val wave = minOf((4f + 9f * decay).dp.toPx(), edge, size.width - edge)
+                val tilt = wave * cos(phase * 9f)
+                val meniscus = Path().apply {
+                    moveTo(edge, 0f)
+                    cubicTo(edge - 2f * tilt, size.height * .30f,
+                        edge + 2f * tilt, size.height * .70f, edge, size.height)
+                }
+                val liquid = Path().apply {
+                    addPath(meniscus)
+                    lineTo(0f, size.height)
+                    lineTo(0f, 0f)
+                    close()
+                }
+                val pearl = Color(0xFFEDF8FF)
+                drawPath(liquid, Brush.horizontalGradient(listOf(tint.copy(alpha = .19f),
+                    tint.copy(alpha = .30f), pearl.copy(alpha = .63f)), endX = maxOf(edge, 1f)))
+                drawPath(meniscus, pearl.copy(alpha = .72f), style = Stroke(1.1.dp.toPx()))
             }
-
-            val text = measurer.measure(
-                burst.label,
-                style = TextStyle(fontSize = if (burst.label == "+1") 18.sp else 15.sp, fontWeight = FontWeight.Bold)
-            )
-            val rise = 34.dp.toPx() + 72.dp.toPx() * (1f - (1f - age) * (1f - age))
-            drawText(
-                text, color = Candlelight,
-                topLeft = Offset(origin.x - text.size.width / 2f, origin.y - rise - text.size.height),
-                alpha = ((1f - age) / 0.65f).coerceIn(0f, 1f)
-            )
+            if (decay > 0f) {
+                val origin = glowOrigin ?: center
+                val radius = size.height * (.35f + .63f * phase)
+                drawCircle(Brush.radialGradient(listOf(Color(0xFFF4FBFF).copy(alpha = .60f * decay),
+                    Color(0xFFE0F2FF).copy(alpha = .17f * decay), Color.Transparent), center = origin, radius = radius),
+                    radius = radius, center = origin)
+            }
+            val stroke = 1.2.dp.toPx()
+            val glint = (.13f + .75f * phase).coerceIn(.13f, .88f)
+            val base = if (focused) .84f else .60f
+            drawRoundRect(Brush.linearGradient(
+                0f to Color.White.copy(alpha = base), (glint - .12f) to Color.White.copy(alpha = base),
+                glint to Color.White.copy(alpha = base + (1f - base) * decay),
+                (glint + .12f) to Color.White.copy(alpha = base), 1f to Color.White.copy(alpha = base),
+                end = Offset(size.width, size.height)
+            ), topLeft = Offset(stroke / 2f, stroke / 2f), size = Size(size.width - stroke, size.height - stroke),
+                cornerRadius = CornerRadius((size.height - stroke) / 2f), style = Stroke(stroke))
+        }
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(if (complete) "放行！" else shownCopy, color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            Text("$taps / ${request.tapTarget}", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp, fontFamily = FontFamily.Monospace)
         }
     }
 }

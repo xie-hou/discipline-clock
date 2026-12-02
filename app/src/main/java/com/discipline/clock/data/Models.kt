@@ -59,6 +59,8 @@ data class AppRule(
     val category: AppCategory = AppCategory.OTHER
 )
 
+enum class UnlockChallengeMode { TAP_BEG, ENGLISH_QUIZ }
+
 /**
  * 当前前台受控应用的运行阶段
  */

@@ -36,12 +36,21 @@ object RuleStorage {
     private const val KEY_SKIN_INDEX = "skin_index"
     private const val KEY_CLOCK_FACE_INDEX = "clock_face_index"
 
+    private const val KEY_EXCLUDED_PACKAGES = "excluded_packages"
+    private const val KEY_DEFAULT_UNLOCK_MODE = "default_unlock_mode"
+
     @Volatile
     private var initialized = false
     private lateinit var prefs: SharedPreferences
 
     private val _rules = MutableStateFlow<List<AppRule>>(emptyList())
     val rules: StateFlow<List<AppRule>> = _rules.asStateFlow()
+
+    private val _excludedPackages = MutableStateFlow<Set<String>>(emptySet())
+    val excludedPackages: StateFlow<Set<String>> = _excludedPackages.asStateFlow()
+
+    private val _defaultUnlockMode = MutableStateFlow(UnlockChallengeMode.TAP_BEG)
+    val defaultUnlockMode: StateFlow<UnlockChallengeMode> = _defaultUnlockMode.asStateFlow()
 
     private val _activeSession = MutableStateFlow(ActiveSessionState())
     val activeSession: StateFlow<ActiveSessionState> = _activeSession.asStateFlow()
@@ -107,6 +116,11 @@ object RuleStorage {
         _skinIndex.value = prefs.getInt(KEY_SKIN_INDEX, 0).coerceIn(0, 3)
         _clockFaceIndex.value = prefs.getInt(KEY_CLOCK_FACE_INDEX, 0).coerceIn(0, 3)
 
+        _excludedPackages.value = prefs.getStringSet(KEY_EXCLUDED_PACKAGES, emptySet()).orEmpty().toSet()
+        val savedMode = prefs.getString(KEY_DEFAULT_UNLOCK_MODE, null)
+        _defaultUnlockMode.value = UnlockChallengeMode.entries.firstOrNull { it.name == savedMode }
+            ?: UnlockChallengeMode.TAP_BEG
+
         // Load rules
         val rulesJson = prefs.getString(KEY_RULES, null)
         val loadedRules = mutableListOf<AppRule>()
@@ -151,7 +165,7 @@ object RuleStorage {
                 val now = System.currentTimeMillis()
                 obj.keys().forEach { pkg ->
                     val endMs = obj.optLong(pkg, 0L)
-                    if (endMs > now) cooldownEndMap[pkg] = endMs
+                    if (endMs > now && !isPackageExcluded(pkg)) cooldownEndMap[pkg] = endMs
                 }
             } catch (_: Exception) {
             }
@@ -165,7 +179,7 @@ object RuleStorage {
                 val obj = JSONObject(bonusJson)
                 obj.keys().forEach { pkg ->
                     val sec = obj.optInt(pkg, 0)
-                    if (sec > 0) pendingBonusMap[pkg] = sec
+                    if (sec > 0 && !isPackageExcluded(pkg)) pendingBonusMap[pkg] = sec
                 }
             } catch (_: Exception) {
             }
@@ -357,9 +371,37 @@ object RuleStorage {
         }
     }
 
+    fun isPackageExcluded(packageName: String): Boolean = packageName in _excludedPackages.value
+
+    @Synchronized
+    fun setPackageExcluded(context: Context, packageName: String, excluded: Boolean) {
+        ensureInit(context)
+        if (packageName.isBlank() || packageName == context.packageName || isPackageExcluded(packageName) == excluded) return
+
+        val packages = if (excluded) _excludedPackages.value + packageName else _excludedPackages.value - packageName
+        val edit = prefs.edit().putStringSet(KEY_EXCLUDED_PACKAGES, packages)
+        if (excluded) {
+            cooldownEndMap.remove(packageName)
+            pendingBonusMap.remove(packageName)
+            edit.putString(KEY_COOLDOWNS, encodeCooldowns())
+                .putString(KEY_BONUS_SECONDS, encodeBonuses())
+            if (_activeSession.value.packageName == packageName) _activeSession.value = ActiveSessionState()
+        }
+        edit.apply()
+        _excludedPackages.value = packages
+    }
+
+    @Synchronized
+    fun setDefaultUnlockMode(context: Context, mode: UnlockChallengeMode) {
+        ensureInit(context)
+        prefs.edit().putString(KEY_DEFAULT_UNLOCK_MODE, mode.name).apply()
+        _defaultUnlockMode.value = mode
+    }
+
     @Synchronized
     fun upsertRule(context: Context, rule: AppRule, activateGuard: Boolean = false) {
         ensureInit(context)
+        if (isPackageExcluded(rule.packageName)) return
         val list = _rules.value.toMutableList()
         val idx = list.indexOfFirst { it.packageName == rule.packageName }
         if (idx >= 0) list[idx] = rule else list.add(rule)
@@ -384,9 +426,10 @@ object RuleStorage {
         escalateBegTaps: Boolean = true
     ) {
         ensureInit(context)
-        val selectedPkgs = selectedApps.map { it.packageName }.toSet()
+        val allowedApps = selectedApps.filterNot { isPackageExcluded(it.packageName) }
+        val selectedPkgs = allowedApps.map { it.packageName }.toSet()
         val existingByPkg = _rules.value.associateBy { it.packageName }
-        val result = _rules.value.filterNot { it.packageName in allCategoryPackageNames }.toMutableList()
+        val result = _rules.value.filterNot { it.packageName in allCategoryPackageNames && !isPackageExcluded(it.packageName) }.toMutableList()
 
         // Remove cooldowns for deselected apps in this category
         (allCategoryPackageNames - selectedPkgs).forEach { removedPkg ->
@@ -395,7 +438,7 @@ object RuleStorage {
         }
 
         val immediate = mutableSetOf<String>()
-        selectedApps.forEach { app ->
+        allowedApps.forEach { app ->
             val old = existingByPkg[app.packageName]
             val limit = singleSessionLimitSeconds ?: old?.singleSessionLimitSeconds ?: 0
             if (limit == 0 && (singleSessionLimitSeconds != null || old?.enabled != true)) {
@@ -421,7 +464,7 @@ object RuleStorage {
         }
 
         saveCooldownsLocked()
-        saveRuleChangeLocked(context, result, selectedApps.isNotEmpty(), immediate)
+        saveRuleChangeLocked(context, result, allowedApps.isNotEmpty(), immediate)
     }
 
     @Synchronized
@@ -437,9 +480,11 @@ object RuleStorage {
     }
 
     fun getRule(packageName: String): AppRule? =
-        _rules.value.firstOrNull { it.packageName == packageName && it.enabled }
+        _rules.value.firstOrNull { it.packageName == packageName && it.enabled && !isPackageExcluded(packageName) }
 
+    @Synchronized
     fun updateActiveSession(state: ActiveSessionState) {
+        if (state.packageName?.let(::isPackageExcluded) == true) return
         _activeSession.value = state
     }
 
@@ -447,6 +492,7 @@ object RuleStorage {
     fun startCooldown(context: Context, packageName: String, cooldownSeconds: Int): Long {
         ensureInit(context)
         ensureDateCurrentLocked()
+        if (isPackageExcluded(packageName)) return 0L
         val endMs = System.currentTimeMillis() + cooldownSeconds * 1000L
         cooldownEndMap[packageName] = endMs
         saveCooldownsLocked()
@@ -461,6 +507,7 @@ object RuleStorage {
 
     @Synchronized
     fun getCooldownEndMs(packageName: String): Long {
+        if (isPackageExcluded(packageName)) return 0L
         val endMs = cooldownEndMap[packageName] ?: return 0L
         if (endMs <= System.currentTimeMillis()) {
             cooldownEndMap.remove(packageName)
@@ -486,10 +533,23 @@ object RuleStorage {
     }
 
     @Synchronized
+    internal fun completeUnlockChallenge(
+        context: Context, packageName: String, cooldownEndMs: Long, tapsDone: Int, bonusSeconds: Int
+    ): Boolean {
+        ensureInit(context)
+        if (checkAndApplyAutoUnlock(context) || !masterEnabled.value || isCheatDayActiveToday() ||
+            getRule(packageName) == null || cooldownEndMs <= 0L || getCooldownEndMs(packageName) != cooldownEndMs
+        ) return false
+        grantBegBonus(context, packageName, tapsDone, bonusSeconds)
+        return true
+    }
+
+    @Synchronized
     fun grantBegBonus(context: Context, packageName: String, tapsDone: Int, bonusSeconds: Int = 600) {
         ensureInit(context)
         ensureDateCurrentLocked()
 
+        if (isPackageExcluded(packageName)) return
         cooldownEndMap.remove(packageName)
         pendingBonusMap[packageName] = bonusSeconds
         todayAppBegCounts[packageName] = (todayAppBegCounts[packageName] ?: 0) + 1
@@ -512,6 +572,7 @@ object RuleStorage {
     @Synchronized
     fun consumePendingBonusSeconds(context: Context, packageName: String): Int? {
         ensureInit(context)
+        if (isPackageExcluded(packageName)) return null
         val bonus = pendingBonusMap.remove(packageName) ?: return null
         saveBonusesLocked()
         return bonus
@@ -560,9 +621,13 @@ object RuleStorage {
     }
 
     private fun saveCooldownsLocked() {
+        prefs.edit().putString(KEY_COOLDOWNS, encodeCooldowns()).apply()
+    }
+
+    private fun encodeCooldowns(): String {
         val obj = JSONObject()
         cooldownEndMap.forEach { (k, v) -> obj.put(k, v) }
-        prefs.edit().putString(KEY_COOLDOWNS, obj.toString()).apply()
+        return obj.toString()
     }
 
     private fun saveBonusesLocked() {

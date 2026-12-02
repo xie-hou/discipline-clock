@@ -40,7 +40,7 @@ object UsageStatsHelper {
     /**
      * 查询今日 00:00 至今各应用前台运行时长（毫秒）
      */
-    fun queryTodayUsageMillis(context: Context): Map<String, Long> {
+    fun queryTodayUsageMillis(context: Context, excludedPackages: Set<String>): Map<String, Long> {
         if (!hasUsageAccessPermission(context)) return emptyMap()
         val cal = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 0)
@@ -48,13 +48,13 @@ object UsageStatsHelper {
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
         }
-        return queryUsageMap(context, UsageStatsManager.INTERVAL_DAILY, cal.timeInMillis, System.currentTimeMillis())
+        return queryUsageMap(context, UsageStatsManager.INTERVAL_DAILY, cal.timeInMillis, System.currentTimeMillis(), excludedPackages)
     }
 
     /**
      * 查询本月 1 日 00:00 至今各应用前台运行时长（毫秒）
      */
-    fun queryMonthlyUsageMillis(context: Context): Map<String, Long> {
+    fun queryMonthlyUsageMillis(context: Context, excludedPackages: Set<String>): Map<String, Long> {
         if (!hasUsageAccessPermission(context)) return emptyMap()
         val cal = Calendar.getInstance().apply {
             set(Calendar.DAY_OF_MONTH, 1)
@@ -63,14 +63,15 @@ object UsageStatsHelper {
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
         }
-        return queryUsageMap(context, UsageStatsManager.INTERVAL_BEST, cal.timeInMillis, System.currentTimeMillis())
+        return queryUsageMap(context, UsageStatsManager.INTERVAL_BEST, cal.timeInMillis, System.currentTimeMillis(), excludedPackages)
     }
 
     private fun queryUsageMap(
         context: Context,
         intervalType: Int,
         startMs: Long,
-        endMs: Long
+        endMs: Long,
+        excludedPackages: Set<String>
     ): Map<String, Long> {
         val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
             ?: return emptyMap()
@@ -82,6 +83,7 @@ object UsageStatsHelper {
         val map = HashMap<String, Long>()
         for (stat in list) {
             val pkg = stat.packageName ?: continue
+            if (pkg in excludedPackages) continue
             val ms = stat.totalTimeInForeground
             if (ms > 0L) {
                 map[pkg] = (map[pkg] ?: 0L) + ms

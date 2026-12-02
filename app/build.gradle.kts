@@ -12,24 +12,28 @@ android {
         applicationId = "com.discipline.clock"
         minSdk = 26
         targetSdk = 34
-        versionCode = 9
-        versionName = "0.7.1"
+        versionCode = 10
+        versionName = "0.7.2"
     }
 
-    signingConfigs {
-        getByName("debug") {
-            val projectKeystore = rootProject.file(".tools/android-user/debug.keystore")
-            if (projectKeystore.isFile) {
-                storeFile = projectKeystore
-                storePassword = "android"
-                keyAlias = "androiddebugkey"
-                keyPassword = "android"
-            }
-        }
+    val officialKeystore = listOf(
+        rootProject.file("keystore/discipline-clock.keystore"),
+        rootProject.file(".tools/android-user/debug.keystore")
+    ).firstOrNull { it.isFile } ?: throw GradleException("Missing official signing keystore!")
+
+    val officialSigning = signingConfigs.create("official") {
+        storeFile = officialKeystore
+        storePassword = "android"
+        keyAlias = "androiddebugkey"
+        keyPassword = "android"
     }
 
     buildTypes {
+        debug {
+            signingConfig = officialSigning
+        }
         release {
+            signingConfig = officialSigning
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

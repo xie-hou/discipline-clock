@@ -79,7 +79,7 @@ class FocusAccessibilityService : AccessibilityService() {
         // Suspends without timers; configuration changes re-evaluate the current window once.
         scope.launch {
             combine(RuleStorage.rules, RuleStorage.masterEnabled, RuleStorage.cheatDayConfig,
-                RuleStorage.autoUnlockSchedule) { _, _, _, _ -> Unit }.collect {
+                RuleStorage.autoUnlockSchedule, RuleStorage.excludedPackages) { _, _, _, _, _ -> Unit }.collect {
                 if (interactive) {
                     FocusTimerEngine.onPolicyChanged(applicationContext, activeWindowPackage())
                 }

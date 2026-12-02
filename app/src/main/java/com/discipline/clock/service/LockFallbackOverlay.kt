@@ -1,29 +1,40 @@
 package com.discipline.clock.service
 
 import android.content.Context
-import android.graphics.Color
 import android.graphics.PixelFormat
-import android.graphics.drawable.GradientDrawable
 import android.os.PowerManager
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
-import android.view.Gravity
 import android.view.KeyEvent
 import android.view.WindowManager
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
+import android.widget.FrameLayout
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.discipline.clock.data.AppRule
 import com.discipline.clock.data.RuleStorage
+import com.discipline.clock.lock.LockRequest
+import com.discipline.clock.lock.LockScreen
+import com.discipline.clock.lock.nextSecond
+import com.discipline.clock.ui.theme.DisciplineClockTheme
 
 /** Touch-consuming fallback for systems denying background activity launches. */
 object LockFallbackOverlay {
     private const val TAG = "LockFallbackOverlay"
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var view: ScrollView? = null
+    private var view: FrameLayout? = null
+    private var composition: ComposeView? = null
+    private var lifecycleOwner: OverlayLifecycleOwner? = null
     private var manager: WindowManager? = null
     private var tick: Runnable? = null
     private var lock: Pair<String, Long>? = null
@@ -40,11 +51,12 @@ object LockFallbackOverlay {
         endMs: Long,
         resumeTarget: () -> Unit
     ) {
-        if (context.getSystemService(PowerManager::class.java)?.isInteractive != true) return
+        if (RuleStorage.isPackageExcluded(rule.packageName) ||
+            context.getSystemService(PowerManager::class.java)?.isInteractive != true
+        ) return
         if (isShowingFor(rule.packageName, endMs)) return
         hide()
         val owner = service ?: context
-        val side = (24 * owner.resources.displayMetrics.density).toInt()
         fun leaveForHome() {
             if (service?.kickToHome() == true) hide()
         }
@@ -53,63 +65,53 @@ object LockFallbackOverlay {
             RuleStorage.getRule(rule.packageName) != null &&
             RuleStorage.getCooldownEndMs(rule.packageName) == endMs && endMs > System.currentTimeMillis()
 
-        val shield = ScrollView(owner).apply {
-            isFillViewport = true
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xFF28394B.toInt(), 0xFF10151F.toInt(), 0xFF334556.toInt()))
+        val request = LockRequest(
+            packageName = rule.packageName,
+            appName = rule.appName,
+            cooldownEndMs = endMs,
+            cooldownDurationMs = rule.cooldownSeconds.coerceAtLeast(1) * 1_000L,
+            tapTarget = RuleStorage.getRequiredBegTaps(rule),
+            bonusSeconds = rule.begBonusSeconds.coerceAtLeast(1),
+            todayBegCount = RuleStorage.getTodayBegCount(rule.packageName)
+        )
+        var taps by mutableIntStateOf(0)
+        var nowMs by mutableLongStateOf(System.currentTimeMillis())
+        fun acceptInteraction(): Boolean = isShowingFor(rule.packageName, endMs) && stillLocked()
+        fun complete(tapsDone: Int) {
+            if (!acceptInteraction() ||
+                !RuleStorage.completeUnlockChallenge(context, rule.packageName, endMs, tapsDone, request.bonusSeconds)
+            ) return
+            hide()
+            mainHandler.post { resumeTarget() }
+        }
+
+        val treeOwner = OverlayLifecycleOwner()
+        val shield = object : FrameLayout(owner) {
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+                event.keyCode == KeyEvent.KEYCODE_BACK || super.dispatchKeyEvent(event)
+        }.apply {
             isClickable = true
             isFocusableInTouchMode = true
-            setOnKeyListener { _, key, _ -> key == KeyEvent.KEYCODE_BACK }
+            setViewTreeLifecycleOwner(treeOwner)
+            setViewTreeSavedStateRegistryOwner(treeOwner)
         }
-        val layout = LinearLayout(owner).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(side, side, side, side)
-        }
-        shield.addView(layout)
-        val title = TextView(owner).apply {
-            text = "${rule.appName} 已锁定"
-            textSize = 28f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-        }
-        val countdown = TextView(owner).apply {
-            textSize = 20f
-            setTextColor(Color.LTGRAY)
-            gravity = Gravity.CENTER
-        }
-        val tapTarget = RuleStorage.getRequiredBegTaps(rule).coerceAtLeast(1)
-        val bonusSeconds = rule.begBonusSeconds.coerceAtLeast(1)
-        var taps = 0
-        val counter = TextView(owner).apply {
-            text = "已连点 0 / $tapTarget"
-            textSize = 18f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            setPadding(0, side, 0, side / 2)
-        }
-        layout.addView(title)
-        layout.addView(countdown)
-        layout.addView(counter)
-        layout.addView(Button(owner).apply {
-            text = "求求你让我继续看"
-            isAllCaps = false
-            setOnClickListener {
-                if (!isShowingFor(rule.packageName, endMs) || !stillLocked()) return@setOnClickListener
-                taps += 1
-                counter.text = "已连点 $taps / $tapTarget"
-                if (taps >= tapTarget) {
-                    isEnabled = false
-                    RuleStorage.grantBegBonus(context, rule.packageName, taps, bonusSeconds)
-                    hide()
-                    mainHandler.post { resumeTarget() }
+        val compose = ComposeView(owner).apply {
+            setContent {
+                DisciplineClockTheme(skinIndex = 3) {
+                    LockScreen(
+                        request, nowMs, RuleStorage.autoUnlockSchedule.value, taps,
+                        onBegTap = {
+                            if (taps >= request.tapTarget || !acceptInteraction()) null
+                            else ++taps
+                        },
+                        onQuizAnswer = ::acceptInteraction,
+                        onChallengeComplete = ::complete,
+                        onReturnHome = ::leaveForHome
+                    )
                 }
             }
-        })
-        layout.addView(Button(owner).apply {
-            text = "回桌面"
-            setOnClickListener { leaveForHome() }
-        })
+        }
+        shield.addView(compose, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -123,7 +125,10 @@ object LockFallbackOverlay {
                 wm.addView(shield, params)
                 manager = wm
                 view = shield
+                composition = compose
+                lifecycleOwner = treeOwner
                 lock = rule.packageName to endMs
+                treeOwner.start()
                 shield.requestFocus()
                 true
             } catch (error: RuntimeException) {
@@ -134,6 +139,8 @@ object LockFallbackOverlay {
         val attached = (service != null && attach(service, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)) ||
             (Settings.canDrawOverlays(context) && attach(context, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY))
         if (!attached) {
+            compose.disposeComposition()
+            treeOwner.destroy()
             Log.e(TAG, "No lock overlay could be attached for ${rule.packageName}")
             leaveForHome()
             return
@@ -151,10 +158,8 @@ object LockFallbackOverlay {
                     }
                     return
                 }
-                val seconds = ((endMs - System.currentTimeMillis() + 999) / 1000).coerceAtLeast(0)
-                countdown.text = "冷却剩余 ${seconds / 60}分${seconds % 60}秒"
-                // Only the visible blocking surface owns a countdown; never an idle monitor.
-                mainHandler.postDelayed(this, minOf(1000L, (endMs - System.currentTimeMillis()).coerceAtLeast(1L)))
+                nowMs = System.currentTimeMillis()
+                mainHandler.postDelayed(this, nextSecond(endMs - nowMs))
             }
         }.also { mainHandler.post(it) }
     }
@@ -163,8 +168,33 @@ object LockFallbackOverlay {
         tick?.let(mainHandler::removeCallbacks)
         tick = null
         view?.let { runCatching { manager?.removeViewImmediate(it) } }
+        composition?.disposeComposition()
+        lifecycleOwner?.destroy()
+        composition = null
+        lifecycleOwner = null
         view = null
         manager = null
         lock = null
+    }
+
+    private class OverlayLifecycleOwner : SavedStateRegistryOwner {
+        private val registry = LifecycleRegistry(this)
+        override val lifecycle: Lifecycle get() = registry
+        private val controller = SavedStateRegistryController.create(this)
+        override val savedStateRegistry get() = controller.savedStateRegistry
+
+        init {
+            controller.performAttach()
+            controller.performRestore(null)
+            registry.currentState = Lifecycle.State.CREATED
+        }
+
+        fun start() {
+            registry.currentState = Lifecycle.State.RESUMED
+        }
+
+        fun destroy() {
+            registry.currentState = Lifecycle.State.DESTROYED
+        }
     }
 }
