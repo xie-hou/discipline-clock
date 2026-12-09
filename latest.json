@@ -1,9 +1,9 @@
 {
-  "tagName": "v0.7.5",
-  "versionCode": 13,
-  "versionName": "0.7.5",
-  "title": "v0.7.5 液态玻璃修复",
-  "notes": "- 修复底部管理面板的竖线花屏，以及速锁列表滚动时的颜色跳变。\n- 统一卡片、搜索框和底栏的清透玻璃质感，操作提示改用玻璃胶囊。\n- 定时全解锁滚轮的数字不再被背景文字干扰。",
-  "downloadUrl": "https://github.com/xie-hou/discipline-clock/releases/download/v0.7.5/discipline-clock-v0.7.5.apk",
-  "apkDownloadUrl": "https://github.com/xie-hou/discipline-clock/releases/download/v0.7.5/discipline-clock-v0.7.5.apk"
+  "tagName": "v0.7.6",
+  "versionCode": 14,
+  "versionName": "0.7.6",
+  "title": "v0.7.6 壁纸光带",
+  "notes": "- 四套壁纸加入柔和丝绸光带，首页卡片、速锁搜索框和列表的玻璃折射更清晰。\n- 流光弥散与深夜极光的光带缓慢流动，息屏和退到后台时暂停。",
+  "downloadUrl": "https://github.com/xie-hou/discipline-clock/releases/download/v0.7.6/discipline-clock-v0.7.6.apk",
+  "apkDownloadUrl": "https://github.com/xie-hou/discipline-clock/releases/download/v0.7.6/discipline-clock-v0.7.6.apk"
 }

@@ -12,8 +12,8 @@ android {
         applicationId = "com.discipline.clock"
         minSdk = 26
         targetSdk = 34
-        versionCode = 13
-        versionName = "0.7.5"
+        versionCode = 14
+        versionName = "0.7.6"
     }
 
     val officialKeystore = listOf(
