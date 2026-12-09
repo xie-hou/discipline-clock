@@ -1,9 +1,9 @@
 {
-  "tagName": "v0.7.6",
-  "versionCode": 14,
-  "versionName": "0.7.6",
-  "title": "v0.7.6 壁纸光带",
-  "notes": "- 四套壁纸加入柔和丝绸光带，首页卡片、速锁搜索框和列表的玻璃折射更清晰。\n- 流光弥散与深夜极光的光带缓慢流动，息屏和退到后台时暂停。",
-  "downloadUrl": "https://github.com/xie-hou/discipline-clock/releases/download/v0.7.6/discipline-clock-v0.7.6.apk",
-  "apkDownloadUrl": "https://github.com/xie-hou/discipline-clock/releases/download/v0.7.6/discipline-clock-v0.7.6.apk"
+  "tagName": "v0.7.7",
+  "versionCode": 15,
+  "versionName": "0.7.7",
+  "title": "v0.7.7 清透磨砂玻璃",
+  "notes": "- 抽屉和居中弹窗采用更柔和的磨砂玻璃，前景文字更清楚。\n- 按钮和列表使用覆盖完整圆角区域的柔亮按压反馈。\n- 恢复纯净弥散壁纸。",
+  "downloadUrl": "https://github.com/xie-hou/discipline-clock/releases/download/v0.7.7/discipline-clock-v0.7.7.apk",
+  "apkDownloadUrl": "https://github.com/xie-hou/discipline-clock/releases/download/v0.7.7/discipline-clock-v0.7.7.apk"
 }

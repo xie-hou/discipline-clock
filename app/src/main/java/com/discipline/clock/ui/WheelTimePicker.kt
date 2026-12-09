@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalView
@@ -50,7 +51,7 @@ internal fun ScheduleTimeSheet(schedule: AutoUnlockSchedule, now: LocalTime, sou
             verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("定时自动全解锁", Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                TextButton(onClick = onDismiss) { Text("关闭", fontSize = 11.sp) }
+                GlassTextButton(onClick = onDismiss) { Text("关闭", fontSize = 11.sp) }
             }
             Text("到点解除全部应用锁定；选在当前时间之前，则安排到明天。",
                 fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -71,17 +72,17 @@ internal fun ScheduleTimeSheet(schedule: AutoUnlockSchedule, now: LocalTime, sou
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+            Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
                 listOf(22, 23, 8).forEach { preset ->
-                    FilterChip(selected = hour == preset && minute == 0, onClick = {
+                    GlassChoice("${preset.toString().padStart(2, '0')}:00", selected = hour == preset && minute == 0) {
                         scope.launch { hours.animateScrollToItem(hours.nearestWheelIndex(preset, HoursPerDay)) }
                         scope.launch { minutes.animateScrollToItem(minutes.nearestWheelIndex(0, MinutesPerHour)) }
-                    }, label = { Text("${preset.toString().padStart(2, '0')}:00") })
+                    }
                 }
             }
             Text("将在${if (LocalTime.of(hour, minute) > now) "今天" else "次日"} ${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')} 自动全解锁",
                 fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Button(
+            GlassButton(
                 onClick = { onSave(hours.centeredIndex() % HoursPerDay, minutes.centeredIndex() % MinutesPerHour) },
                 enabled = !hours.isScrollInProgress && !minutes.isScrollInProgress,
                 modifier = Modifier.fillMaxWidth()

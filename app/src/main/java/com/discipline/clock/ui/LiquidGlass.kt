@@ -16,18 +16,30 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Indication
+import androidx.compose.foundation.IndicationInstance
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.FocusInteraction
+import androidx.compose.foundation.interaction.HoverInteraction
+import androidx.compose.foundation.interaction.Interaction
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,11 +57,16 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.ButtonColors
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -90,7 +107,9 @@ import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -131,6 +150,112 @@ internal val LocalLiquidSkin = compositionLocalOf { LiquidSkins[0] }
 internal val LocalCardHaze = compositionLocalOf<HazeState?> { null }
 internal val LocalOverlayHaze = compositionLocalOf<HazeState?> { null }
 internal val LocalGlassBackdrop = compositionLocalOf<LiquidBackdrop?> { null }
+
+internal data class LiquidPressIndication(
+    private val accent: Color, private val dark: Boolean, private val overContent: Boolean = false
+) : Indication {
+    @Composable
+    override fun rememberUpdatedInstance(interactionSource: InteractionSource): IndicationInstance {
+        val sheen = remember(interactionSource) { Animatable(0f) }
+        LaunchedEffect(interactionSource) {
+            val active = mutableSetOf<Interaction>()
+            var motion: Job? = null
+            interactionSource.interactions.collect { interaction ->
+                when (interaction) {
+                    is PressInteraction.Press, is FocusInteraction.Focus, is HoverInteraction.Enter -> active.add(interaction)
+                    is PressInteraction.Release -> active.remove(interaction.press)
+                    is PressInteraction.Cancel -> active.remove(interaction.press)
+                    is FocusInteraction.Unfocus -> active.remove(interaction.focus)
+                    is HoverInteraction.Exit -> active.remove(interaction.enter)
+                    else -> return@collect
+                }
+                val target = when {
+                    active.any { it is PressInteraction.Press } -> 1f
+                    active.isNotEmpty() -> .45f
+                    else -> 0f
+                }
+                motion?.cancel()
+                motion = launch {
+                    // Even a tap that ends between frames gets a visible highlight.
+                    if (interaction is PressInteraction.Release && sheen.value < .40f) {
+                        sheen.animateTo(.40f, tween(48))
+                    }
+                    sheen.animateTo(target, tween(if (target > sheen.value) 76 else 170))
+                }
+            }
+        }
+        return remember(sheen, this) {
+            val topGlow = if (dark) Color.White else lerp(Color.White, accent, .10f)
+            object : IndicationInstance {
+                override fun ContentDrawScope.drawIndication() {
+                    if (overContent) drawContent()
+                    val intensity = sheen.value
+                    if (intensity > 0f) {
+                        drawRect(Brush.verticalGradient(
+                            listOf(topGlow.copy(alpha = .34f * intensity), Color.White.copy(alpha = .20f * intensity)),
+                            endY = size.height
+                        ))
+                    }
+                    if (!overContent) drawContent()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun GlassTextButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    contentPadding: PaddingValues = ButtonDefaults.TextButtonContentPadding,
+    content: @Composable RowScope.() -> Unit
+) = GlassButton(onClick, modifier, enabled, ButtonDefaults.textButtonColors(), contentPadding, content = content)
+
+@Composable
+internal fun GlassButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    colors: ButtonColors = ButtonDefaults.buttonColors(),
+    contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
+    interactionSource: MutableInteractionSource? = null,
+    content: @Composable RowScope.() -> Unit
+) {
+    val interaction = interactionSource ?: remember { MutableInteractionSource() }
+    Row(
+        modifier.minimumInteractiveComponentSize().clip(CircleShape)
+            .background(if (enabled) colors.containerColor else colors.disabledContainerColor)
+            .clickable(interaction, LocalIndication.current,
+                enabled = enabled, role = Role.Button, onClick = onClick)
+            .defaultMinSize(minWidth = ButtonDefaults.MinWidth, minHeight = ButtonDefaults.MinHeight)
+            .padding(contentPadding),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
+    ) {
+        CompositionLocalProvider(LocalContentColor provides if (enabled) colors.contentColor else colors.disabledContentColor) {
+            ProvideTextStyle(MaterialTheme.typography.labelLarge) { content() }
+        }
+    }
+}
+
+@Composable
+internal fun GlassIconButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit
+) {
+    Box(
+        modifier.minimumInteractiveComponentSize().size(40.dp).clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        val color = LocalContentColor.current
+        CompositionLocalProvider(LocalContentColor provides if (enabled) color else color.copy(alpha = .38f)) {
+            content()
+        }
+    }
+}
 
 internal fun Modifier.legacyGlassSource(state: HazeState): Modifier =
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) haze(state) else this
@@ -247,7 +372,7 @@ half4 main(float2 coord) {
 
 private enum class GlassOptics(val blur: Dp, val depth: Dp, val bend: Dp, val scatter: Float) {
     Card(3.5.dp, 16.dp, 26.dp, .60f), Dock(3.dp, 17.dp, 28.dp, .57f),
-    Pill(3.dp, 13.dp, 22.dp, .57f), Sheet(14.dp, 18.dp, 30.dp, .80f)
+    Pill(3.dp, 13.dp, 22.dp, .57f), Sheet(28.dp, 18.dp, 30.dp, 1f)
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
@@ -277,10 +402,12 @@ private fun Modifier.opticalGlass(backdrop: LiquidBackdrop, radius: Dp?, optics:
         val corner = (radius?.toPx() ?: size.minDimension / 2f).coerceAtMost(size.minDimension / 2f)
         val vibrancy = RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.40f) }))
         val blur = RenderEffect.createBlurEffect(blurPx, blurPx, vibrancy, Shader.TileMode.CLAMP)
-        val scattered = RenderEffect.createColorFilterEffect(
-            ColorMatrixColorFilter(ColorMatrix().apply { setScale(1f, 1f, 1f, optics.scatter) }), blur
-        )
-        val transmission = RenderEffect.createBlendModeEffect(vibrancy, scattered, BlendMode.SRC_OVER)
+        val transmission = if (optics.scatter < 1f) {
+            val scattered = RenderEffect.createColorFilterEffect(
+                ColorMatrixColorFilter(ColorMatrix().apply { setScale(1f, 1f, 1f, optics.scatter) }), blur
+            )
+            RenderEffect.createBlendModeEffect(vibrancy, scattered, BlendMode.SRC_OVER)
+        } else blur
         val layer = RenderNode("Liquid optics").apply { setPosition(0, 0, bufferWidth, bufferHeight) }
         val rimPx = 1.55.dp.toPx()
         var lastOffset = Offset.Unspecified
@@ -337,25 +464,24 @@ private fun Modifier.opticalGlass(backdrop: LiquidBackdrop, radius: Dp?, optics:
 
 @Composable
 internal fun Modifier.liquidGlass(
-    radius: Dp = 25.dp, overlayHaze: HazeState? = null
+    radius: Dp = 25.dp, sheet: Boolean = false
 ): Modifier {
     val skin = LocalLiquidSkin.current
-    val overlay = overlayHaze != null
-    val state = overlayHaze ?: LocalCardHaze.current
+    val state = if (sheet) LocalOverlayHaze.current else LocalCardHaze.current
     return drawBehind {
         val corner = radius.toPx().coerceAtMost(size.minDimension / 2f)
         val silhouette = Path().apply { addRoundRect(RoundRect(Rect(Offset.Zero, size), CornerRadius(corner))) }
-        val drop = if (overlay) 1.5.dp.toPx() else 1.dp.toPx()
+        val drop = if (sheet) 1.5.dp.toPx() else 1.dp.toPx()
         clipPath(silhouette, ClipOp.Difference) {
             for (step in 3 downTo 1) {
                 val outset = .65.dp.toPx() * step
-                drawRoundRect(Color(0xFF344579).copy(alpha = if (overlay) .045f else .035f),
+                drawRoundRect(Color(0xFF344579).copy(alpha = if (sheet) .045f else .035f),
                     topLeft = Offset(-outset, drop - outset),
                     size = Size(size.width + outset * 2f, size.height + outset * 2f),
                     cornerRadius = CornerRadius(corner + outset))
             }
         }
-    }.glassMaterial(radius, state, if (overlay) GlassOptics.Sheet else GlassOptics.Card, skin.dark)
+    }.glassMaterial(radius, state, if (sheet) GlassOptics.Sheet else GlassOptics.Card, skin.dark)
 }
 
 private fun Modifier.glassReflection(dark: Boolean): Modifier = drawBehind {
@@ -392,17 +518,29 @@ private fun Modifier.glassMaterial(radius: Dp?, haze: HazeState?, optics: GlassO
     val backdrop = LocalGlassBackdrop.current
     val shape = radius?.let { RoundedCornerShape(it) } ?: CircleShape
     val sheet = optics == GlassOptics.Sheet
-    val surface = if (dark) Color(0xFF10182E).copy(alpha = if (sheet) .36f else .18f)
-        else Color.White.copy(alpha = if (sheet) .28f else .10f)
-    val base = clip(shape)
+    val surface = when {
+        sheet && dark -> Color(0xFF131C33).copy(alpha = .72f)
+        sheet -> Color.White.copy(alpha = .64f)
+        dark -> Color(0xFF10182E).copy(alpha = .18f)
+        else -> Color.White.copy(alpha = .10f)
+    }
+    // Cover the live UI even where the blurred buffer fades out at the screen edge.
+    val base = if (sheet) clip(shape).background(LocalLiquidSkin.current.base) else clip(shape)
+    val highlight = if (sheet) Modifier.border(.65.dp, Color.White.copy(alpha = if (dark) .18f else .44f), shape)
+        else Modifier
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backdrop != null) {
-        return base.opticalGlass(backdrop, radius, optics).background(surface)
+        return base.opticalGlass(backdrop, radius, optics).background(surface).then(highlight)
     }
     val mist = if (haze != null && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-        Modifier.hazeChild(haze, shape, HazeStyle(tint = surface, blurRadius = if (optics == GlassOptics.Card) 20.dp else 26.dp,
-            noiseFactor = .015f))
+        val blurRadius = when (optics) {
+            GlassOptics.Card -> 20.dp
+            GlassOptics.Sheet -> optics.blur
+            else -> 26.dp
+        }
+        Modifier.hazeChild(haze, shape, HazeStyle(tint = surface, blurRadius = blurRadius, noiseFactor = .015f))
     } else Modifier.background(surface)
-    return base.then(mist).glassReflection(dark).glassRim(radius ?: 1000.dp, if (dark) .60f else .88f, .30f)
+    val reflected = base.then(mist).glassReflection(dark)
+    return if (sheet) reflected.then(highlight) else reflected.glassRim(radius ?: 1000.dp, if (dark) .60f else .88f, .30f)
 }
 
 private fun Modifier.glassRim(radius: Dp, top: Float, bottom: Float): Modifier {
@@ -508,7 +646,7 @@ internal fun FloatingTabs(active: ClockTab, hazeState: HazeState, onSelect: (Clo
                     )
                     Column(
                         Modifier.weight(1f).clip(CircleShape)
-                            .selectable(selected, remember { MutableInteractionSource() }, indication = null, role = Role.Tab) {
+                            .selectable(selected, role = Role.Tab) {
                                 select(tab)
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
@@ -533,7 +671,7 @@ internal fun LiquidGlassCenterDialog(
     LiquidGlassOverlay(onDismissRequest, bottom = false, title = title) { dismiss ->
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            IconButton(onClick = dismiss, modifier = Modifier.size(40.dp)) {
+            GlassIconButton(onClick = dismiss, modifier = Modifier.size(40.dp)) {
                 Icon(Icons.Outlined.Close, "关闭")
             }
         }
@@ -559,7 +697,6 @@ private fun LiquidGlassOverlay(
     sheetHeader: (@Composable ColumnScope.(() -> Unit) -> Unit)? = null,
     content: @Composable ColumnScope.(() -> Unit) -> Unit
 ) {
-    val haze = LocalOverlayHaze.current
     val onDismiss by rememberUpdatedState(onDismissRequest)
     var closing by remember { mutableStateOf(false) }
     val progress = remember { Animatable(0f) }
@@ -613,7 +750,7 @@ private fun LiquidGlassOverlay(
                 Modifier.padding(horizontal = if (bottom) 0.dp else 20.dp)
                     .widthIn(max = if (bottom) 520.dp else 440.dp).fillMaxWidth()
                     .then(panelSize).then(enter)
-                    .liquidGlass(28.dp, overlayHaze = haze)
+                    .liquidGlass(28.dp, sheet = true)
                     .semantics { paneTitle = title }
                     .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
                     .then(if (bottom) Modifier.navigationBarsPadding() else Modifier.padding(18.dp)),

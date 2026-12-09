@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
-import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Matrix
@@ -111,18 +110,13 @@ private fun wash(width: Float, height: Float, vararg layers: Paint): Wallpaper =
     layers.forEach { canvas.drawRect(0f, 0f, width, height, it) }
 }
 
-private fun bitmapLayer(bounds: RectF, sigma: Float = 0f, scale: Float = 1f, draw: (Canvas) -> Unit): Wallpaper {
-    val bitmap = Bitmap.createBitmap(ceil(bounds.width() * scale).toInt().coerceAtLeast(1),
-        ceil(bounds.height() * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-    Canvas(bitmap).apply {
-        scale(scale, scale)
-        translate(-bounds.left, -bounds.top)
-        draw(this)
-    }
+private fun bitmapLayer(bounds: RectF, sigma: Float = 0f, draw: (Canvas) -> Unit): Wallpaper {
+    val bitmap = Bitmap.createBitmap(ceil(bounds.width()).toInt().coerceAtLeast(1),
+        ceil(bounds.height()).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+    Canvas(bitmap).apply { translate(-bounds.left, -bounds.top); draw(this) }
     if (sigma > 0f) blurBitmap(bitmap, sigma)
     val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-    val destination = RectF(bounds.left, bounds.top, bounds.left + bitmap.width / scale, bounds.top + bitmap.height / scale)
-    return { canvas, _ -> canvas.drawBitmap(bitmap, null, destination, paint) }
+    return { canvas, _ -> canvas.drawBitmap(bitmap, bounds.left, bounds.top, paint) }
 }
 
 private fun blurBitmap(bitmap: Bitmap, sigma: Float) {
@@ -191,63 +185,6 @@ private fun alternate(seconds: Float, duration: Float): Float {
     return cssEase.transform(if (phase <= 1f) phase else 2f - phase)
 }
 
-private const val UpperRibbon = "M-65 353 C28 360 45 215 169 223 S325 207 485 119"
-private const val MiddleRibbon = "M-65 425 C44 398 91 470 192 491 S361 510 485 449"
-private const val LowerRibbon = "M-65 678 C65 706 99 572 231 593 S384 615 485 558"
-
-// The soft body carries the color. The narrow ridge and its shaded shoulder give the
-// rounded glass edge a feature to bend, even where the rest of the wallpaper is diffuse.
-private fun silkLight(
-    width: Float, height: Float, curve: String, body: Long, ridge: Long, shade: Long,
-    offsetY: Float = 0f, driftSeconds: Float = 0f, phase: Float = 0f
-): Wallpaper {
-    val path = svgPath(curve).apply {
-        transform(Matrix().apply {
-            setScale(width / 420f, height / 850f)
-            postTranslate(0f, offsetY * height)
-        })
-    }
-    val bounds = RectF().apply {
-        path.computeBounds(this, true)
-        inset(-76f, -76f)
-    }
-    fun stroke(color: Long, thickness: Float, softness: Float): Paint {
-        val argb = color.toInt()
-        val alpha = argb ushr 24
-        fun opacity(strength: Float) = (argb and 0x00FFFFFF) or ((alpha * strength).roundToInt() shl 24)
-        return gradient(
-            intArrayOf(opacity(.62f), argb, opacity(.63f), opacity(.94f), opacity(.55f)),
-            floatArrayOf(0f, .24f, .50f, .78f, 1f)
-        ).apply {
-            linear(0f, 0f, width, 0f)
-            style = Paint.Style.STROKE
-            strokeWidth = thickness
-            maskFilter = BlurMaskFilter(softness, BlurMaskFilter.Blur.NORMAL)
-        }
-    }
-    val ribbon = bitmapLayer(bounds, scale = 2f) { canvas ->
-        val checkpoint = canvas.save()
-        canvas.translate(0f, 11f)
-        canvas.drawPath(path, stroke(body, 52f, 19f))
-        canvas.restoreToCount(checkpoint)
-        val shoulder = canvas.save()
-        canvas.translate(0f, 3.6f)
-        canvas.drawPath(path, stroke(shade, 3.8f, 2.2f))
-        canvas.restoreToCount(shoulder)
-        canvas.drawPath(path, stroke(ridge, 7f, 4.5f).apply { alpha = 66 })
-        canvas.drawPath(path, stroke(ridge, 2.45f, .65f))
-    }
-    if (driftSeconds == 0f) return ribbon
-    return { canvas, seconds ->
-        val drift = alternate(seconds + phase, driftSeconds) - .5f
-        val checkpoint = canvas.save()
-        canvas.translate(width * .026f * drift, height * .025f * drift)
-        canvas.rotate(1.5f * drift, width / 2f, height / 2f)
-        ribbon(canvas, seconds)
-        canvas.restoreToCount(checkpoint)
-    }
-}
-
 private fun meshWallpaper(width: Float, height: Float): Wallpaper {
     val base = wash(width, height, gradient(rgb(0xFFE1E9F2)))
     val blobWidth = width * 1.10f
@@ -261,12 +198,6 @@ private fun meshWallpaper(width: Float, height: Float): Wallpaper {
     )
     val positions = listOf(-.48f to -.15f, .34f to .19f, -.40f to .53f, .25f to -.32f)
     val offsets = listOf(0f, 11f, 19f, 7f)
-    val blue = silkLight(width, height, UpperRibbon, 0x449BD5EF, 0xA2E8F9FF, 0x38577F9C,
-        driftSeconds = 41f, phase = 8f)
-    val peach = silkLight(width, height, MiddleRibbon, 0x48FFC8A9, 0xADFFF3DC, 0x3C996466,
-        driftSeconds = 49f, phase = 17f)
-    val pearl = silkLight(width, height, LowerRibbon, 0x58F6F4FF, 0xBAFFFCF8, 0x4067649A,
-        driftSeconds = 55f, phase = 39f)
     return { canvas, seconds ->
         base(canvas, seconds)
         layers.forEachIndexed { index, layer ->
@@ -274,9 +205,6 @@ private fun meshWallpaper(width: Float, height: Float): Wallpaper {
             animateLayer(canvas, layer, alternate(seconds + offsets[index], 29f), blobWidth, blobHeight,
                 left * width, top * height, -.02f, .08f, -.03f, .07f, -7f, 9f, .97f, 1.12f)
         }
-        blue(canvas, seconds)
-        peach(canvas, seconds)
-        pearl(canvas, seconds)
     }
 }
 
@@ -315,18 +243,12 @@ private fun mistWallpaper(width: Float, height: Float): Wallpaper {
         canvas.drawPath(svgPath("M-40 747 Q70 643 184 725 T470 681 V900 H-40Z"),
             gradient(rgb(0x2E8EAFB4)))
     }
-    val mist = silkLight(width, height, UpperRibbon, 0x467CBAC0, 0xA8E9FFFC, 0x3D477C83, offsetY = .026f)
-    val ivory = silkLight(width, height, MiddleRibbon, 0x56F9E8B9, 0xBDFFFCED, 0x40687C76, offsetY = .017f)
-    val lowMist = silkLight(width, height, LowerRibbon, 0x4690BFC1, 0xAAEBFDF5, 0x3A517A80, offsetY = .034f)
     return { canvas, seconds ->
         base(canvas, seconds)
         val saved = canvas.save()
         canvas.scale(width / 420f, height / 850f)
         haze(canvas, seconds)
         canvas.restoreToCount(saved)
-        mist(canvas, seconds)
-        ivory(canvas, seconds)
-        lowMist(canvas, seconds)
     }
 }
 
@@ -348,9 +270,6 @@ private fun silkWallpaper(width: Float, height: Float): Wallpaper {
             gradient(rgb(0xD9FFFEF8)).apply { style = Paint.Style.STROKE; strokeWidth = 25f })
     }
     val scale = max(width / 420f, height / 850f)
-    val celadon = silkLight(width, height, UpperRibbon, 0x499EC7C4, 0xAAE9FCF8, 0x3E577F7E, offsetY = -.018f)
-    val gold = silkLight(width, height, MiddleRibbon, 0x46E8C392, 0xBEFFF4D8, 0x40977752, offsetY = .038f)
-    val rose = silkLight(width, height, LowerRibbon, 0x4CD7AFC5, 0xB8FFF0F5, 0x43886A84, offsetY = -.026f)
     return { canvas, seconds ->
         base(canvas, seconds)
         val saved = canvas.save()
@@ -358,9 +277,6 @@ private fun silkWallpaper(width: Float, height: Float): Wallpaper {
         canvas.scale(scale, scale)
         ribbon(canvas, seconds)
         canvas.restoreToCount(saved)
-        celadon(canvas, seconds)
-        gold(canvas, seconds)
-        rose(canvas, seconds)
     }
 }
 
@@ -402,19 +318,10 @@ private fun auroraWallpaper(width: Float, height: Float): Wallpaper {
         tile(17, 31, 137, 193, .55f, .9f, 0x3EDCECFF, 0x00DCECFF)
         tile(91, 113, 211, 277, .45f, .8f, 0x32E9E4FF, 0x00E9E4FF)
     }
-    val teal = silkLight(width, height, UpperRibbon, 0x44219687, 0x6F6EEAD0, 0x6030616E,
-        offsetY = .012f, driftSeconds = 47f, phase = 14f)
-    val violet = silkLight(width, height, MiddleRibbon, 0x4A7050C5, 0x709E86E2, 0x68141834,
-        offsetY = -.031f, driftSeconds = 54f, phase = 29f)
-    val gold = silkLight(width, height, LowerRibbon, 0x247E6A64, 0x59E1BA8C, 0x68151729,
-        offsetY = .023f, driftSeconds = 61f, phase = 44f)
     return { canvas, seconds ->
         base(canvas, seconds)
         animateLayer(canvas, layer, alternate(seconds, 34f), width, height,
             0f, 0f, -.03f, .04f, .02f, -.03f, -5f, 6f, 1.08f, 1.18f)
-        teal(canvas, seconds)
-        violet(canvas, seconds)
-        gold(canvas, seconds)
         stars(canvas, seconds)
     }
 }

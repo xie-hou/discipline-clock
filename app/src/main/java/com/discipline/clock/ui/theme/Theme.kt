@@ -3,12 +3,14 @@ package com.discipline.clock.ui.theme
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
 import com.discipline.clock.ui.LiquidSkins
+import com.discipline.clock.ui.LiquidPressIndication
 import com.discipline.clock.ui.LocalLiquidSkin
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -103,7 +105,8 @@ fun DisciplineClockTheme(cheatDay: Boolean = false, skinIndex: Int = 0, content:
         MaterialTheme(
             colorScheme = scheme.copy(primary = accent, background = top, surface = skin.base, onSurface = skin.ink, onBackground = skin.ink, onSurfaceVariant = skin.ink.copy(alpha = .75f), onPrimary = if (skin.dark) skin.base else Color.White),
             typography = DisciplineTypography,
-            content = content
-        )
+        ) {
+            CompositionLocalProvider(LocalIndication provides LiquidPressIndication(skin.accent, skin.dark), content = content)
+        }
     }
 }
