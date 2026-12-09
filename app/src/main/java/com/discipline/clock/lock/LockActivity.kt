@@ -343,7 +343,6 @@ internal data class LockRequest(
 
 private val Midnight = Color(0xFF0D1029)
 private val GlassEdge = Color(0x36FFF1FF)
-private val Lavender = Color(0xFFB8A7FF)
 private val Amber = Color(0xFFFFBE72)
 private val Candlelight = Color(0xFFFFEDD1)
 
@@ -500,7 +499,7 @@ private fun ChallengeSwitch(
             val focused by interaction.collectIsFocusedAsState()
             val pressed by interaction.collectIsPressedAsState()
             val scale by animateFloatAsState(if (pressed) .98f else 1f, tween(110), label = "tabPress")
-            val surface = if (selected) Modifier.liquidGlass(40.dp, category = accent, active = true) else Modifier
+            val surface = if (selected) Modifier.liquidGlass(40.dp) else Modifier
             Box(
                 Modifier.weight(1f).heightIn(min = 44.dp)
                     .graphicsLayer { scaleX = scale; scaleY = scale }
@@ -535,7 +534,7 @@ private fun QuizPanel(
     val entry = question.entry
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(
-            Modifier.fillMaxWidth().liquidGlass(24.dp, category = Lavender, active = true)
+            Modifier.fillMaxWidth().liquidGlass(24.dp)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -572,7 +571,7 @@ private fun QuizPanel(
             Box(
                 Modifier.fillMaxWidth().heightIn(min = 44.dp)
                     .graphicsLayer { scaleX = scale; scaleY = scale }
-                    .liquidGlass(16.dp, category = tint.takeIf { active }, active = active)
+                    .liquidGlass(16.dp)
                     .border(1.dp, tint.copy(alpha = if (focused) 1f else if (active) .55f else 0f), RoundedCornerShape(16.dp))
                     .semantics { if (correctAnswer) liveRegion = LiveRegionMode.Polite }
                     .clickable(interaction, indication = null, enabled = !complete && !revealed, role = Role.Button,
@@ -615,7 +614,7 @@ private fun Aurora(warmth: State<Float>) {
 @Composable
 private fun LockCapsule(appName: String, accent: Color) {
     Row(
-        modifier = Modifier.widthIn(max = 280.dp).liquidGlass(22.dp, category = accent)
+        modifier = Modifier.widthIn(max = 280.dp).liquidGlass(22.dp)
             .padding(horizontal = 15.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically
     ) {

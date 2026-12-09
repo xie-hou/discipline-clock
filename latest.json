@@ -1,6 +1,9 @@
 {
-  "tagName": "v0.7.4",
-  "title": "v0.7.4 实时液态玻璃",
-  "notes": "- Android 13 及以上实时采样壁纸、滚动列表和弹层背后的页面，让图标和文字在玻璃边缘产生折射与微色散。\n- 底栏采用低模糊，并为按压和拖动加入水滴弹性与触点高光；旧版系统保留磨砂效果。",
-  "apkDownloadUrl": "https://github.com/xie-hou/discipline-clock/releases/download/v0.7.4/discipline-clock-v0.7.4.apk"
+  "tagName": "v0.7.5",
+  "versionCode": 13,
+  "versionName": "0.7.5",
+  "title": "v0.7.5 液态玻璃修复",
+  "notes": "- 修复底部管理面板的竖线花屏，以及速锁列表滚动时的颜色跳变。\n- 统一卡片、搜索框和底栏的清透玻璃质感，操作提示改用玻璃胶囊。\n- 定时全解锁滚轮的数字不再被背景文字干扰。",
+  "downloadUrl": "https://github.com/xie-hou/discipline-clock/releases/download/v0.7.5/discipline-clock-v0.7.5.apk",
+  "apkDownloadUrl": "https://github.com/xie-hou/discipline-clock/releases/download/v0.7.5/discipline-clock-v0.7.5.apk"
 }

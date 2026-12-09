@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -152,8 +153,10 @@ private fun LazyListState.nearestWheelIndex(value: Int, count: Int): Int {
 
 @Composable
 private fun WheelSelectionGlass(modifier: Modifier) {
-    val skin = LocalLiquidSkin.current
-    Canvas(modifier.liquidGlass(radius = 12.dp, category = skin.accent, active = true)) {
+    val fill = LocalLiquidSkin.current.ink.copy(alpha = .09f)
+    Canvas(modifier) {
+        // Keep the selected digits over the sheet's diffused background.
+        drawRoundRect(fill, cornerRadius = CornerRadius(12.dp.toPx()))
         val inset = 8.dp.toPx()
         val stroke = 1.dp.toPx()
         val edge = Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = .94f), Color.Transparent))
